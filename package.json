@@ -1,0 +1,56 @@
+{
+  "name": "dsh-yuki-balance",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Chat cost, API-key limits, and provider balances in the composer status bar, plus a left-sidebar page with every provider's balance, key limit, and token usage.",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js",
+    "./usage": "./host/usage.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "host/",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "docs/",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-session": "^0.2.2-rc.2"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-session": {
+      "optional": true
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dsavitskiy/dsh-yuki-balance.git"
+  },
+  "homepage": "https://github.com/dsavitskiy/dsh-yuki-balance#readme",
+  "bugs": {
+    "url": "https://github.com/dsavitskiy/dsh-yuki-balance/issues"
+  }
+}

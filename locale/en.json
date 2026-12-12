@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Balance",
+    "description": "Adds chat cost, API-key limit, and account balance to the composer status bar, and a left-sidebar page listing each provider's balance, key limit, and token usage across every session."
+  }
+}

@@ -1,0 +1,13 @@
+# One package, two Host halves.
+#
+# dsh-yuki-balance itself owns the cost half: the durable per-message cost
+# ledger and the provider-polling snapshot behind the composer pill. The
+# `usage` subpath owns the billing snapshot behind the sidebar page and its
+# foot readout. The client half (declared by `dsh.client` in package.json) is
+# one merged module binding both.
+- insert:
+    - id: dsh-yuki-balance
+      name: dsh-yuki-balance
+      config: {}
+    - id: dsh-yuki-balance-usage
+      name: dsh-yuki-balance/usage
