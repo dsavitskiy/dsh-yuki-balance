@@ -189,10 +189,10 @@ test('a one-window plan uses the rightmost, right-aligned balance cell', () => {
   const seps = byClass(summary, 'dshpu-balanceSep');
   const values = byClass(summary, 'dshpu-balanceValue');
   assert.equal(names.length, 2);
-  assert.equal(plainText(names[1]), 'ChatGPT');
-  assert.equal(plainText(keys[1]), '', 'the lone weekly window must not sit in the key-limit cell');
-  assert.equal(plainText(seps[1]), '', 'there is no key/balance pair to separate');
-  assert.equal(plainText(values[1]), '1w 0% used');
+  assert.equal(plainText(names[0]), 'ChatGPT');
+  assert.equal(plainText(keys[0]), '', 'the lone weekly window must not sit in the key-limit cell');
+  assert.equal(plainText(seps[0]), '', 'there is no key/balance pair to separate');
+  assert.equal(plainText(values[0]), '1w 0% used');
   assert.match(summary.props['aria-label'], /ChatGPT 1w 0% used/);
 });
 
@@ -212,9 +212,9 @@ test('a two-window plan still fills the key-limit cell and the balance cell', ()
   const keys = byClass(summary, 'dshpu-balanceKey');
   const seps = byClass(summary, 'dshpu-balanceSep');
   const values = byClass(summary, 'dshpu-balanceValue');
-  assert.equal(plainText(keys[1]), '5h 10% used');
-  assert.equal(plainText(seps[1]), '/');
-  assert.equal(plainText(values[1]), '1w 20% used');
+  assert.equal(plainText(keys[0]), '5h 10% used');
+  assert.equal(plainText(seps[0]), '/');
+  assert.equal(plainText(values[0]), '1w 20% used');
 });
 
 test('the plan card names Pro 100 and lists only its reported window', () => {
@@ -225,4 +225,25 @@ test('the plan card names Pro 100 and lists only its reported window', () => {
   assert.match(text, /1w window/);
   assert.match(text, /0% used/);
   assert.doesNotMatch(text, /5h window/);
+});
+
+test('ChatGPT reserves the second row before the first fetch and during quota failures', () => {
+  const { BalanceSummary, QuotaCard } = loadClient().__test;
+  const accounts = { openrouter: { label: 'OpenRouter' }, zai: { label: 'Z.AI' }, moonshotai: KIMI, deepseek: { label: 'DeepSeek' } };
+  for (const [id, account] of Object.entries(accounts)) account.id = id;
+  const expected = ['DeepSeek API', 'ChatGPT', 'Kimi', 'Z.AI', 'OpenRouter'];
+  for (const state of [
+    { data: null, loading: true },
+    { data: { accounts }, quota: null },
+    { data: { accounts }, quota: { providers: { chatgpt: { ok: false } } } },
+    { data: { accounts }, quota: { providers: { chatgpt: { ok: true, windows: [] } } } },
+  ]) {
+    const usageStore = { getSnapshot: () => state };
+    const summary = BalanceSummary({ usageStore, translate: t, wide: true });
+    assert.deepEqual(byClass(summary, 'dshpu-balanceName').map(plainText), expected);
+    assert.equal(plainText(byClass(summary, 'dshpu-balanceValue')[1]), '--');
+    assert.equal(plainText(byClass(summary, 'dshpu-balanceSep')[1]), '');
+    assert.match(summary.props.title, /DeepSeek API.*ChatGPT --.*Kimi.*Z\.AI.*OpenRouter/);
+  }
+  assert.equal(plainText(QuotaCard({ t })), 'ChatGPT--');
 });

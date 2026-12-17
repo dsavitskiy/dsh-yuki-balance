@@ -18,7 +18,9 @@ balance, key limit, spend the provider reports, tokens used, session count, and
 the top models that produced them.
 
 The sidebar foot carries a compact readout directly above the Settings row: one
-line per provider, alphabetically, laid out as a four-column table — name, key
+line per provider in the same order as the cards. DeepSeek API, ChatGPT, Kimi,
+Z.AI and OpenRouter come first, followed by custom accounts. ChatGPT shows
+`--` until a quota window is available. The four columns are name, key
 limit, slash, balance. When the provider publishes a remaining key limit its
 line reads `$15.30  /  $567.33`; with no per-key limit (DeepSeek) the key and
 slash cells stay empty and only the balance shows. Because the columns are

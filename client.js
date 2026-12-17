@@ -1717,6 +1717,7 @@ window.__ModuleLoader__.load({
               if (!response.ok) throw new Error('HTTP ' + response.status);
               const body = await response.json();
               if (body === null || typeof body !== 'object' || body.v !== 1) throw new Error('unexpected snapshot');
+              set({ data: body, error: null });
               let quota = null;
               try {
                 const quotaResponse = await fetch(QUOTA_PATH, {
@@ -1970,23 +1971,26 @@ window.__ModuleLoader__.load({
         );
       }
 
-      /**
-       * Provider accounts in alphabetical order by display name. The Host keeps
-       * its configured order; the preference here is presentation, and both the
-       * foot readout and the page follow it.
-       */
+      // Share a stable order between the sidebar, its accessible label and the usage page.
+      const providerNames = {
+        deepseek: 'DeepSeek API', chatgpt: 'ChatGPT', moonshotai: 'Kimi', zai: 'Z.AI', openrouter: 'OpenRouter',
+      };
       function orderedAccounts(data) {
-        if (data === null || data === undefined) return [];
-        const accounts = data.accounts !== null && data.accounts !== undefined ? data.accounts : {};
-        const order = Array.isArray(data.order) ? data.order : Object.keys(accounts);
+        const accounts = data?.accounts ?? {};
+        const order = Array.isArray(data?.order) ? data.order : Object.keys(accounts);
         const rows = [];
-        for (const id of order) {
-          const account = accounts[id];
-          if (account !== null && account !== undefined) rows.push(account);
+        for (const [id, label] of Object.entries(providerNames)) {
+          if (id === 'chatgpt' || data == null) rows.push({ id, label });
+          else if (order.includes(id) && accounts[id]) {
+            const account = accounts[id];
+            rows.push(id === 'deepseek' && account.label === 'DeepSeek' ? { ...account, label } : account);
+          }
         }
-        return rows.sort((left, right) =>
-          String(left.label || left.id).localeCompare(String(right.label || right.id), undefined, { sensitivity: 'base' }),
-        );
+        // Keep custom accounts visible after the built-in providers.
+        for (const id of order) {
+          if (!Object.hasOwn(providerNames, id) && accounts[id]) rows.push(accounts[id]);
+        }
+        return rows;
       }
 
       /** A page with no recorded usage still shows zeroed figures. */
@@ -2039,6 +2043,17 @@ window.__ModuleLoader__.load({
         const rows = [];
         for (const account of orderedAccounts(data)) {
           const id = account.id;
+          if (id === 'chatgpt') {
+            const plan = chatgptQuota(state.quota);
+            const figures = (plan?.windows ?? []).filter(w => Number.isFinite(w?.usedPercent))
+              .map(w => w.label + ' ' + Math.round(w.usedPercent) + '% used');
+            rows.push({
+              id, name: 'ChatGPT', note: null,
+              key: figures.length > 1 ? figures.slice(0, -1).join(' · ') : null,
+              balance: figures.at(-1) ?? '--',
+            });
+            continue;
+          }
           const currency = account.currency || 'USD';
           const unavailable = account.ok === false;
           const balance = account.balance === null || account.balance === undefined ? null : num(account.balance.amount);
@@ -2056,33 +2071,13 @@ window.__ModuleLoader__.load({
           });
         }
 
-        const plan = chatgptQuota(state.quota);
-        const planFigures =
-          plan === undefined
-            ? []
-            : plan.windows
-                .filter((window) => window !== null && typeof window === 'object' && typeof window.remainingPercent === 'number')
-                .map((window) => window.label + ' ' + Math.round(window.usedPercent) + '% used');
-        // A plan's earlier windows occupy the key-limit bucket and its last
-        // window the rightmost balance bucket, like the money providers. When
-        // a plan has only one window (Pro 100: weekly only), it belongs in the
-        // rightmost cell alone: no slash or placeholder in the columns before
-        // it, and its right edge lines up with every other provider's balance.
-        const planKey = planFigures.length > 1 ? planFigures.slice(0, -1).join(' · ') : null;
-        const planValue = planFigures.length > 0 ? planFigures[planFigures.length - 1] : null;
-        const planText = planFigures.length === 0 ? null : planFigures.join(' · ');
         const detail = rows.map((row) => {
+          if (row.id === 'chatgpt') return row.name + ' ' + [row.key, row.balance].filter(Boolean).join(' · ');
           const key = row.unavailable ? t('foot.unavailable') : row.key === null ? t('foot.noKey') : t('foot.left', { amount: row.key });
           const balance = row.unavailable ? t('foot.unavailable') : t('foot.balance', { amount: row.balance });
           return t('foot.row', { name: row.name, key, balance });
         });
-        if (planText !== null) detail.push((plan.label ?? 'ChatGPT') + ' ' + planText);
-        const summary =
-          state.error !== null && data === null
-            ? t('page.error', { message: state.error.message })
-            : rows.length === 0 && planText === null
-              ? openLabel
-              : [openLabel, ...detail].join(' · ');
+        const summary = [openLabel, ...detail].join(' · ');
 
         // Four cells per provider, always in the same order: the grid keeps one
         // column per figure, so a provider with no key limit leaves its key and
@@ -2091,6 +2086,7 @@ window.__ModuleLoader__.load({
         const cells = [];
         for (const row of rows) {
           const hasKey = row.key !== null;
+          const figure = text => row.id === 'chatgpt' ? text : h(MoneyText, { text });
           cells.push(
             h(
               'span',
@@ -2099,32 +2095,15 @@ window.__ModuleLoader__.load({
             ),
           );
           cells.push(
-            h('span', { key: row.id + '.key', className: 'dshpu-balanceKey' }, hasKey ? h(MoneyText, { text: row.key }) : null),
+            h('span', { key: row.id + '.key', className: 'dshpu-balanceKey' }, hasKey ? figure(row.key) : null),
           );
           cells.push(
             h('span', { key: row.id + '.sep', className: 'dshpu-balanceSep', 'aria-hidden': true }, hasKey ? '/' : null),
           );
           cells.push(
-            h('span', { key: row.id + '.balance', className: 'dshpu-balanceValue' }, h(MoneyText, { text: row.balance })),
+            h('span', { key: row.id + '.balance', className: 'dshpu-balanceValue' }, figure(row.balance)),
           );
         }
-        if (planText !== null) {
-          // Four-column grid (name | key | sep | balance). Earlier windows
-          // fill the key-limit bucket; the last fills the balance bucket. A
-          // single-window plan therefore uses the balance cell alone, right
-          // aligned with the money balances.
-          cells.push(h('span', { key: 'quota.name', className: 'dshpu-balanceName' }, plan.label ?? 'ChatGPT'));
-          cells.push(h('span', { key: 'quota.key', className: 'dshpu-balanceKey' }, planKey));
-          cells.push(
-            h('span', { key: 'quota.sep', className: 'dshpu-balanceSep', 'aria-hidden': true }, planKey !== null && planValue !== null ? '/' : null),
-          );
-          cells.push(h('span', { key: 'quota.value', className: 'dshpu-balanceValue' }, planValue));
-        }
-        if (cells.length === 0) {
-          const label = state.error !== null ? t('foot.unavailable') : t('foot.loading');
-          cells.push(h('span', { key: 'empty', className: 'dshpu-balanceMore' }, label));
-        }
-
         return h(
           'button',
           {
@@ -2139,7 +2118,7 @@ window.__ModuleLoader__.load({
       }
 
       /** One plan-metered provider: its windows and their reset times. */
-      function QuotaCard({ provider, t }) {
+      function QuotaCard({ provider = {}, t }) {
         const windows = Array.isArray(provider.windows) ? provider.windows : [];
         const rows = windows
           .filter((window) => window !== null && typeof window === 'object' && typeof window.remainingPercent === 'number')
@@ -2164,9 +2143,9 @@ window.__ModuleLoader__.load({
             h('h2', { className: 'dshpu-cardName' }, provider.label ?? 'ChatGPT'),
             h(
               'span',
-              { className: 'dshpu-status', 'data-state': 'ok' },
+              { className: 'dshpu-status', 'data-state': rows.length ? 'ok' : 'pending' },
               h('span', { className: 'dshpu-dot', 'aria-hidden': true }),
-              planTierLabel(provider) ?? t('card.ok'),
+              rows.length ? planTierLabel(provider) ?? t('card.ok') : '--',
             ),
           ),
           rows.length === 0
@@ -2248,8 +2227,9 @@ window.__ModuleLoader__.load({
         }
 
         const cards = orderedAccounts(data)
-          .map((account) =>
-            h(AccountCard, {
+          .map((account) => account.id === 'chatgpt'
+            ? h(QuotaCard, { key: 'quota-chatgpt', provider: chatgptQuota(state.quota), t })
+            : h(AccountCard, {
               key: account.id,
               account,
               tokenUsage: tokens !== null && tokens.accounts !== null ? tokens.accounts[account.id] ?? EMPTY_TOKEN_USAGE : EMPTY_TOKEN_USAGE,
@@ -2297,13 +2277,7 @@ window.__ModuleLoader__.load({
                 tokens === null ? '—' : t('page.totalHint', { count: totals === null ? 0 : totals.sessions }),
               ),
             ),
-            (() => {
-              const plan = chatgptQuota(state.quota);
-              const all = plan === undefined ? cards : [...cards, h(QuotaCard, { key: 'quota-chatgpt', provider: plan, t })];
-              return all.length === 0
-                ? h('div', { className: 'dshpu-loading' }, t('page.empty'))
-                : h('div', { className: 'dshpu-grid' }, all);
-            })(),
+            h('div', { className: 'dshpu-grid' }, cards),
             h(
               'footer',
               { className: 'dshpu-foot' },
