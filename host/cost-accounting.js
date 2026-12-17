@@ -4,9 +4,11 @@
  * The host folds session events into one ledger per Session, writes one
  * ignorable plugin record per successful assistant message (and per
  * purpose-tagged auxiliary LLM call), and serves the per-chat tree used by the
- * pill. Records are appended through `@deepseek-ai/dsh-session`; when that
- * import is unavailable the ledger still estimates from the log and reports
- * `storage: "estimate-only"` instead of pretending the records are durable.
+ * pill. Records are appended through the session record API (0.3.0 exports it
+ * from `@deepseek-ai/dsh-session-store`, earlier releases from
+ * `@deepseek-ai/dsh-session`); when that import is unavailable the ledger still
+ * estimates from the log and reports `storage: "estimate-only"` instead of
+ * pretending the records are durable.
  *
  * @module dsh-yuki-balance/cost-accounting
  */
@@ -329,10 +331,28 @@ export function createCostRuntime(ctx, config, runtime, helpers) {
 
   let sessionApiPromise;
 
-  /** Load the session-record API lazily; a failed import is reported once. */
+  /**
+   * Load the session-record API lazily; a failed import is reported once.
+   * 0.3.0 moved appendPluginRecord from dsh-session to dsh-session-store; the
+   * older package stays as the fallback for releases before that split.
+   */
+  async function loadSessionRecordApi() {
+    let lastError;
+    for (const specifier of ['@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session']) {
+      try {
+        const api = await import(specifier);
+        if (typeof api.appendPluginRecord === 'function') return api;
+        lastError = new Error(`${specifier} does not export appendPluginRecord`);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError ?? new Error('session record API unavailable');
+  }
+
   function sessionApi() {
     if (sessionApiPromise === undefined) {
-      sessionApiPromise = import('@deepseek-ai/dsh-session').catch((error) => {
+      sessionApiPromise = loadSessionRecordApi().catch((error) => {
         if (!importWarned) {
           importWarned = true;
           ctx.logger?.warn?.(`dsh-yuki-balance: session record API unavailable: ${describe(error).message}`);
