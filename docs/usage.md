@@ -32,6 +32,16 @@ top. **This readout is the plugin's only entry point** — there is deliberately
 no row in the global panel list; in the 56px rail the readout collapses to a
 36px wallet glyph.
 
+Plan-metered providers (ChatGPT) use the same four columns from the quota
+snapshot. A two-window plan (Plus: a five-hour window and a weekly one) fills
+the key-limit cell with the earlier window and the balance cell with the last,
+separated by `/`. A one-window plan (Pro 100: weekly only) has no five-hour
+figure: its lone window occupies the rightmost cell with nothing in the key or
+slash cells, so its right edge still lines up with every money balance. The
+quota plugin reports only the windows the plan actually exposes and maps the
+Codex plan id to its display name (`prolite` → `Pro 100`) for the plan dialog
+and card.
+
 ## How the numbers are produced
 
 * **Balances and key limits** are read with the same credential reference the
@@ -125,6 +135,9 @@ A route the table does not name is matched by account kind prefix
 * OpenRouter's `/credits` endpoint requires a management key. With an ordinary
   inference key the key limit still renders and the card says account credits
   are unavailable.
+* ChatGPT Pro 100 has no five-hour window; Codex reports only its weekly
+  (`1w`) window. The quota snapshot omits absent windows rather than drawing
+  placeholder rows, so a plan change reshapes the readout automatically.
 * A session log written by an incompatible older format generation is skipped
   and reported as a count, never guessed at; the total stays honest.
 * Cache reads dominate long agent sessions (the context is re-sent every step),

@@ -104,6 +104,11 @@ spend) and the current rate.
   total, and the tree total appear whenever a child ran on a paid provider, and
   the pill keeps its cost segment in that case too — `$0.5442 · <plan window>`
   rather than hiding real spend behind the plan.
+* **A plan reports only the windows it has.** The quota snapshot omits empty
+  primary/secondary slots: Pro 100 has one weekly window and no five-hour
+  window, so the pill reads `1w 0% used` and the plan dialog names the tier
+  `Pro 100` rather than its raw Codex id. A two-window Plus account still shows
+  both windows.
 * **Auxiliary calls: compaction counts, session-title does not.** Both go
   through `ctx.llm.stream` with a `purpose`, and the Host records one
   `plugin:provider-budget/llm-call` per call. A compaction call is chat work

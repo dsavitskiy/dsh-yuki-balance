@@ -19,7 +19,7 @@ function loadClient() {
   const patched = source.replace(
     seam,
     '      // Test seam: test/usage-card.test.mjs adds `__test` to this return.\n'
-      + '      return { inject, apply, __test: { AccountCard, BalanceSummary } };',
+      + '      return { inject, apply, __test: { AccountCard, BalanceSummary, QuotaCard } };',
   );
   assert.notEqual(patched, source, 'client factory return statement was not found');
   const sandbox = {
@@ -57,6 +57,8 @@ const T = {
   'card.pending': 'Reading',
   'card.error': 'Unavailable',
   'card.noTokens': 'No tokens recorded',
+  'card.window': '{label} window',
+  'card.windowValue': '{used}% used · {left}% left · resets {time}',
   'foot.open': 'Open provider usage',
   'foot.row': '{name}: {key}, {balance}',
   'foot.left': '{amount} left',
@@ -104,6 +106,26 @@ function texts(node, out = []) {
   return out;
 }
 
+function plainText(node) {
+  if (node === null || node === undefined || node === false) return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(plainText).join('');
+  if (typeof node === 'object' && Array.isArray(node.children)) return node.children.map(plainText).join('');
+  return '';
+}
+
+function byClass(node, className, out = []) {
+  if (node === null || node === undefined || typeof node !== 'object') return out;
+  if (Array.isArray(node)) {
+    for (const child of node) byClass(child, className, out);
+    return out;
+  }
+  const classes = typeof node.props?.className === 'string' ? node.props.className.split(/\s+/) : [];
+  if (classes.includes(className)) out.push(node);
+  if (Array.isArray(node.children)) for (const child of node.children) byClass(child, className, out);
+  return out;
+}
+
 test('a Kimi card shows the prepaid balance and no per-key cap', () => {
   const { AccountCard } = loadClient().__test;
   const card = AccountCard({ account: KIMI, tokenUsage: { total: 0, sessions: 0, routes: [] }, t });
@@ -129,4 +151,78 @@ test('the sidebar foot lists the Kimi balance beside the other providers', () =>
   assert.match(text, /Kimi/);
   assert.match(text, /\$0\.00/);
   assert.match(summary.props['aria-label'], /Kimi: no key limit, balance \$0\.00/);
+});
+
+const PRO100 = {
+  provider: 'chatgpt',
+  label: 'ChatGPT',
+  ok: true,
+  planType: 'prolite',
+  planLabel: 'Pro 100',
+  windows: [
+    {
+      id: 'primary',
+      usedPercent: 0,
+      remainingPercent: 100,
+      windowMinutes: 10080,
+      resetsAt: '2026-12-24T08:43:20.000Z',
+      label: '1w',
+    },
+  ],
+};
+
+function usageState(quota) {
+  return {
+    data: { accounts: { moonshotai: KIMI }, order: ['moonshotai'] },
+    error: null,
+    loading: false,
+    quota,
+  };
+}
+
+test('a one-window plan uses the rightmost, right-aligned balance cell', () => {
+  const { BalanceSummary } = loadClient().__test;
+  const usageStore = { subscribe: () => () => {}, getSnapshot: () => usageState({ providers: { chatgpt: PRO100 } }) };
+  const summary = BalanceSummary({ usageStore, translate: t, wide: true });
+  const names = byClass(summary, 'dshpu-balanceName');
+  const keys = byClass(summary, 'dshpu-balanceKey');
+  const seps = byClass(summary, 'dshpu-balanceSep');
+  const values = byClass(summary, 'dshpu-balanceValue');
+  assert.equal(names.length, 2);
+  assert.equal(plainText(names[1]), 'ChatGPT');
+  assert.equal(plainText(keys[1]), '', 'the lone weekly window must not sit in the key-limit cell');
+  assert.equal(plainText(seps[1]), '', 'there is no key/balance pair to separate');
+  assert.equal(plainText(values[1]), '1w 0% used');
+  assert.match(summary.props['aria-label'], /ChatGPT 1w 0% used/);
+});
+
+test('a two-window plan still fills the key-limit cell and the balance cell', () => {
+  const { BalanceSummary } = loadClient().__test;
+  const plus = {
+    ...PRO100,
+    planType: 'plus',
+    planLabel: 'Plus',
+    windows: [
+      { ...PRO100.windows[0], id: 'primary', usedPercent: 10, remainingPercent: 90, windowMinutes: 300, label: '5h' },
+      { ...PRO100.windows[0], id: 'secondary', usedPercent: 20, remainingPercent: 80, label: '1w' },
+    ],
+  };
+  const usageStore = { subscribe: () => () => {}, getSnapshot: () => usageState({ providers: { chatgpt: plus } }) };
+  const summary = BalanceSummary({ usageStore, translate: t, wide: true });
+  const keys = byClass(summary, 'dshpu-balanceKey');
+  const seps = byClass(summary, 'dshpu-balanceSep');
+  const values = byClass(summary, 'dshpu-balanceValue');
+  assert.equal(plainText(keys[1]), '5h 10% used');
+  assert.equal(plainText(seps[1]), '/');
+  assert.equal(plainText(values[1]), '1w 20% used');
+});
+
+test('the plan card names Pro 100 and lists only its reported window', () => {
+  const { QuotaCard } = loadClient().__test;
+  const text = texts(QuotaCard({ provider: PRO100, t })).join(' | ');
+  assert.match(text, /ChatGPT/);
+  assert.match(text, /Pro 100/);
+  assert.match(text, /1w window/);
+  assert.match(text, /0% used/);
+  assert.doesNotMatch(text, /5h window/);
 });

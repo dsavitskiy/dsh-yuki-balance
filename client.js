@@ -10,6 +10,18 @@
 window.__ModuleLoader__.load({
   id: 'dsh-yuki-balance',
   factory(require) {
+    /**
+     * Display label for a plan-metered provider. The quota plugin maps current
+     * Codex ids such as `prolite` to their ChatGPT names (Pro 100); a provider
+     * without that mapping keeps showing its raw plan type.
+     */
+    function planTierLabel(provider) {
+      if (provider === null || typeof provider !== 'object') return undefined;
+      if (typeof provider.planLabel === 'string' && provider.planLabel.length > 0) return provider.planLabel;
+      if (typeof provider.planType === 'string' && provider.planType.length > 0) return provider.planType;
+      return undefined;
+    }
+
     /** Chat cost, key limit, and account balance under the composer. */
     function makeCostClient(require) {
       const React = require('react');
@@ -460,11 +472,11 @@ window.__ModuleLoader__.load({
       }
 
       /**
-       * Plan-window segments for providers that meter time rather than tokens —
-       * ChatGPT Plus: a five-hour window shared across apps, and a weekly one.
-       * Readings come from the quota plugin's snapshot; a provider that is
-       * missing, stale, or erroring contributes nothing rather than a
-       * misleading zero.
+       * Plan-window segments for providers that meter time rather than tokens.
+       * The quota plugin reports the windows the signed-in plan actually has
+       * (Pro 100 has a weekly one only; Plus also has the five-hour window).
+       * A provider that is missing, stale, or erroring contributes nothing
+       * rather than a misleading zero.
        */
       function quotaProviderFor(quota, route) {
         const providers =
@@ -1222,8 +1234,7 @@ window.__ModuleLoader__.load({
           quotaEntries.push({
             key: 'plan',
             label: t('dialog.plan'),
-            value:
-              quotaProvider.planType === undefined || quotaProvider.planType === null ? '—' : String(quotaProvider.planType),
+            value: planTierLabel(quotaProvider) ?? '—',
           });
           for (const window of Array.isArray(quotaProvider.windows) ? quotaProvider.windows : []) {
             if (window === null || typeof window !== 'object' || typeof window.usedPercent !== 'number') continue;
@@ -1272,9 +1283,7 @@ window.__ModuleLoader__.load({
                       'span',
                       { className: 'dshpb-titleValue' },
                       planMetered
-                        ? quotaProvider.planType
-                          ? String(quotaProvider.planType)
-                          : ''
+                        ? planTierLabel(quotaProvider) ?? ''
                         : costText ?? formatCosts(ledger !== null ? ledger.costs : null, costTotal, 4) ?? '—',
                     ),
                   ),
@@ -2054,10 +2063,13 @@ window.__ModuleLoader__.load({
             : plan.windows
                 .filter((window) => window !== null && typeof window === 'object' && typeof window.remainingPercent === 'number')
                 .map((window) => window.label + ' ' + Math.round(window.usedPercent) + '% used');
-        // 5h occupies the key-limit bucket, 1w the rightmost balance bucket — the
-        // same columns the money providers use, so the figures line up.
-        const planKey = planFigures.length > 0 ? planFigures[0] : null;
-        const planValue = planFigures.length > 1 ? planFigures[1] : null;
+        // A plan's earlier windows occupy the key-limit bucket and its last
+        // window the rightmost balance bucket, like the money providers. When
+        // a plan has only one window (Pro 100: weekly only), it belongs in the
+        // rightmost cell alone: no slash or placeholder in the columns before
+        // it, and its right edge lines up with every other provider's balance.
+        const planKey = planFigures.length > 1 ? planFigures.slice(0, -1).join(' · ') : null;
+        const planValue = planFigures.length > 0 ? planFigures[planFigures.length - 1] : null;
         const planText = planFigures.length === 0 ? null : planFigures.join(' · ');
         const detail = rows.map((row) => {
           const key = row.unavailable ? t('foot.unavailable') : row.key === null ? t('foot.noKey') : t('foot.left', { amount: row.key });
@@ -2068,7 +2080,7 @@ window.__ModuleLoader__.load({
         const summary =
           state.error !== null && data === null
             ? t('page.error', { message: state.error.message })
-            : rows.length === 0
+            : rows.length === 0 && planText === null
               ? openLabel
               : [openLabel, ...detail].join(' · ');
 
@@ -2097,8 +2109,10 @@ window.__ModuleLoader__.load({
           );
         }
         if (planText !== null) {
-          // Four-column grid (name | key | sep | balance): 5h fills the key-limit
-          // bucket, 1w the rightmost balance bucket.
+          // Four-column grid (name | key | sep | balance). Earlier windows
+          // fill the key-limit bucket; the last fills the balance bucket. A
+          // single-window plan therefore uses the balance cell alone, right
+          // aligned with the money balances.
           cells.push(h('span', { key: 'quota.name', className: 'dshpu-balanceName' }, plan.label ?? 'ChatGPT'));
           cells.push(h('span', { key: 'quota.key', className: 'dshpu-balanceKey' }, planKey));
           cells.push(
@@ -2152,7 +2166,7 @@ window.__ModuleLoader__.load({
               'span',
               { className: 'dshpu-status', 'data-state': 'ok' },
               h('span', { className: 'dshpu-dot', 'aria-hidden': true }),
-              provider.planType === undefined ? t('card.ok') : String(provider.planType),
+              planTierLabel(provider) ?? t('card.ok'),
             ),
           ),
           rows.length === 0
