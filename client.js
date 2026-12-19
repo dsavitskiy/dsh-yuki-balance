@@ -234,7 +234,7 @@ window.__ModuleLoader__.load({
   .dshpb-down:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14));color:var(--dsw-alias-label-primary,CanvasText)}
   .dshpb-down:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4d6bfe));outline-offset:2px}
   .dshpb-down svg{width:14px;height:14px}
-  .dshpb-details{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary,currentColor));grid-template-columns:minmax(92px,220px) auto;gap:6px 16px;margin:0;display:grid;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-ms-overflow-style:none}
+  .dshpb-details{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary,currentColor));grid-template-columns:fit-content(40%) minmax(0,1fr);gap:6px 16px;margin:0;display:grid;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-ms-overflow-style:none}
   .dshpb-details::-webkit-scrollbar{width:0;height:0;display:none}
   .dshpb-details:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,#4d6bfe));outline-offset:2px}
   .dshpb-details dt,.dshpb-details dd{min-width:0;margin:0}
@@ -244,8 +244,7 @@ window.__ModuleLoader__.load({
   .dshpb-heading:not(:first-child){border-top:.5px solid var(--dsw-alias-border-l1,rgba(128,128,128,.25));padding-top:8px;margin-top:6px}
   .dshpb-note{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary,currentColor));margin-top:10px;font-size:11px;line-height:16px;flex:none}
   .dshpb-warn{color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-label-secondary,currentColor))}
-  .dshpb-sub{padding-left:14px}
-  .dshpb-subvalue{padding-left:14px}
+  dt.dshpb-sub{padding-left:14px}
   `;
 
       /** Install the stylesheet once, and remove it when the plugin unloads. */
