@@ -115,7 +115,6 @@ window.__ModuleLoader__.load({
           'Cost is estimated from this session’s and its subagents’ token usage at the current list price; key limits and balances come from the provider.',
         'dialog.unavailable': 'unavailable',
         'dialog.creditsHint': 'Account credits need an OpenRouter management key.',
-        'dialog.balanceUnavailable': 'OpenAI does not expose credit-grant balance to inference API keys; check API Platform billing.',
         'age.seconds': '{count}s',
         'age.minutes': '{count}m',
         'age.hours': '{count}h',
@@ -195,7 +194,6 @@ window.__ModuleLoader__.load({
         'dialog.estimateNote': '费用按本会话及子代理的 token 用量与当前标价估算；密钥额度与余额来自提供商。',
         'dialog.unavailable': '不可用',
         'dialog.creditsHint': '账户余额需要 OpenRouter 管理密钥。',
-        'dialog.balanceUnavailable': 'OpenAI 不向推理 API 密钥提供赠额余额；请在 API 平台账单页查看。',
         'age.seconds': '{count} 秒',
         'age.minutes': '{count} 分钟',
         'age.hours': '{count} 小时',
@@ -839,9 +837,6 @@ window.__ModuleLoader__.load({
           if (account.note !== null && account.note !== undefined && account.note.code === 'management-key-required') {
             entries.push({ key: id + '-hint', label: t('dialog.creditsHint'), value: '', warn: true });
           }
-          if (account.note !== null && account.note !== undefined && account.note.code === 'balance-unavailable') {
-            entries.push({ key: id + '-hint', label: t('dialog.balanceUnavailable'), value: '', warn: true });
-          }
         }
         return entries;
       }
@@ -1451,7 +1446,6 @@ window.__ModuleLoader__.load({
         'card.period.month': 'Monthly',
         'card.period.none': 'No reset',
         'card.creditsHint': 'Account credits need an OpenRouter management key.',
-        'card.balanceUnavailable': 'OpenAI does not expose credit-grant balance to inference API keys; check API Platform billing.',
         'card.noTokens': 'No usage recorded yet',
         'foot.left': '{amount} left on the key',
         'foot.noKey': 'no key limit',
@@ -1510,7 +1504,6 @@ window.__ModuleLoader__.load({
         'card.period.month': '每月',
         'card.period.none': '不重置',
         'card.creditsHint': '账户余额需要 OpenRouter 管理密钥。',
-        'card.balanceUnavailable': 'OpenAI 不向推理 API 密钥提供赠额余额；请在 API 平台账单页查看。',
         'card.noTokens': '暂无用量记录',
         'foot.left': '密钥剩余 {amount}',
         'foot.noKey': '无密钥限额',
@@ -1834,12 +1827,6 @@ window.__ModuleLoader__.load({
         const state = account.pending === true ? 'pending' : account.ok === true ? 'ok' : 'error';
         const limit = key === null || key === undefined ? null : num(key.limit);
         const remaining = key === null || key === undefined ? null : num(key.remaining);
-        const noteText =
-          account.note?.code === 'management-key-required'
-            ? t('card.creditsHint')
-            : account.note?.code === 'balance-unavailable'
-              ? t('card.balanceUnavailable')
-              : null;
 
         const rows = [];
         if (balance !== null) {
@@ -1934,7 +1921,9 @@ window.__ModuleLoader__.load({
           account.ok === false && account.error !== null && account.error !== undefined
             ? h('p', { className: 'dshpu-error' }, account.error.message)
             : null,
-          noteText === null ? null : h('p', { className: 'dshpu-muted' }, noteText),
+          account.note !== null && account.note !== undefined && account.note.code === 'management-key-required'
+            ? h('p', { className: 'dshpu-muted' }, t('card.creditsHint'))
+            : null,
         );
       }
 
@@ -1983,8 +1972,7 @@ window.__ModuleLoader__.load({
 
       // Share a stable order between the sidebar, its accessible label and the usage page.
       const providerNames = {
-        deepseek: 'DeepSeek API', chatgpt: 'ChatGPT', 'openai-api': 'OpenAI API',
-        moonshotai: 'Kimi', zai: 'Z.AI', openrouter: 'OpenRouter',
+        deepseek: 'DeepSeek API', chatgpt: 'ChatGPT', moonshotai: 'Kimi', zai: 'Z.AI', openrouter: 'OpenRouter',
       };
       function orderedAccounts(data) {
         const accounts = data?.accounts ?? {};
@@ -2078,10 +2066,7 @@ window.__ModuleLoader__.load({
             // remaining figure earns the column and its separator.
             key: unavailable || remaining === null ? null : formatMoney(remaining, currency, 2),
             balance: unavailable || balance === null ? NONE : formatMoney(balance, currency, 2),
-            note:
-              unavailable && account.error !== null && account.error !== undefined
-                ? account.error.message
-                : account.note?.message ?? null,
+            note: unavailable && account.error !== null && account.error !== undefined ? account.error.message : null,
           });
         }
 

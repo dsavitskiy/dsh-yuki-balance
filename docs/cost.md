@@ -89,7 +89,10 @@ spend) and the current rate.
   credit grant are real spend even though no card is charged. The installed DSH
   OpenAI catalog carries the same Luna rates. An unpriced historical record is
   re-quoted in memory from its stored usage and timestamps; a live Session also
-  writes the priced replacement record. Models outside the table stay unpriced.
+  writes the priced replacement record. The account is hidden from the balance
+  card and sidebar readout because its credit grant is not API-readable, but
+  remains internal for pricing and cost attribution. Models outside the table
+  stay unpriced.
 * **Subagents are first-class.** A child runs in its own Session and writes its
   own records. The Host resolves the chat tree through `sessionQuery` and sums
   each chat's own records, so a `deepseek-v4-pro` child is priced at pro rates
@@ -233,6 +236,7 @@ change intervals, add an account, pin a price, or tune recording:
         label: OpenAI API
         apiKeyEnv: OPENAI_API_KEY
         baseURL: https://api.openai.com/v1
+        hidden: true
     # Route name -> account id, when inference goes through another route.
     routes:
       openrouter: openrouter
@@ -251,12 +255,13 @@ change intervals, add an account, pin a price, or tune recording:
         cacheRead: 0.028
 ```
 
-The OpenAI API account uses the inference key to attribute calls and token
-usage, but cannot read the ChatGPT-subscription API credit grant: both the
+The OpenAI API account uses the inference key to attribute calls and price
+them, but cannot read the ChatGPT-subscription API credit grant: both the
 legacy credit-grants endpoint and the Admin costs endpoint reject that key
-type. Its popup block therefore shows the computed chat cost and no invented
-account balance; the real grant amount and expiry remain on API Platform
-billing.
+type. `hidden: true` keeps it out of the public account/balance snapshot, so
+no sidebar line, provider card, or cost-popup balance block is drawn for it.
+The chat cost and route breakdown still include its computed spend; the real
+grant amount and expiry remain on API Platform billing.
 
 A `prices` entry always wins over the live catalog, the preset endpoint price
 and the built-in table. It is meant for a model no catalog can price, not as a

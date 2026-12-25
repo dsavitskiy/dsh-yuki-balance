@@ -64,6 +64,10 @@ const DEFAULT_ACCOUNTS = {
     label: 'OpenAI API',
     apiKeyEnv: 'OPENAI_API_KEY',
     baseURL: 'https://api.openai.com/v1',
+    // Pricing and cost attribution only. Its credit-grant balance is not
+    // readable through an inference key, so omit it from the public balance
+    // card and sidebar data instead of drawing a permanent placeholder.
+    hidden: true,
   },
   zai: {
     kind: 'zai',
@@ -990,11 +994,14 @@ function createRuntime(ctx, config) {
       const price = priceForRoute({ provider, model }, accountForProvider(provider));
       if (price !== null) prices[provider + '|' + model] = price;
     }
+    const visibleOrder = state.order.filter((id) => config.accounts[id]?.hidden !== true);
+    const visibleAccounts = {};
+    for (const id of visibleOrder) visibleAccounts[id] = state.accounts[id];
     return {
       v: 1,
       generatedAt: Date.now(),
-      accounts: state.accounts,
-      order: state.order,
+      accounts: visibleAccounts,
+      order: visibleOrder,
       route: resolved,
       price: resolved === null ? null : priceForRoute(resolved, resolved.account),
       ...(Object.keys(prices).length === 0 ? {} : { prices }),
