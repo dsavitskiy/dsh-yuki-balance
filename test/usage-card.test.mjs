@@ -57,6 +57,7 @@ const T = {
   'card.pending': 'Reading',
   'card.error': 'Unavailable',
   'card.noTokens': 'No tokens recorded',
+  'card.balanceUnavailable': 'OpenAI does not expose credit-grant balance to inference API keys; check API Platform billing.',
   'card.window': '{label} window',
   'card.windowValue': '{used}% used · {left}% left · resets {time}',
   'foot.open': 'Open provider usage',
@@ -153,6 +154,61 @@ test('the sidebar foot lists the Kimi balance beside the other providers', () =>
   assert.match(summary.props['aria-label'], /Kimi: no key limit, balance \$0\.00/);
 });
 
+const OPENAI = {
+  id: 'openai-api',
+  label: 'OpenAI API',
+  kind: 'openai-api',
+  ok: true,
+  pending: false,
+  currency: 'USD',
+  key: undefined,
+  balance: null,
+  usage: null,
+  note: {
+    code: 'balance-unavailable',
+    message: 'OpenAI API does not expose credit-grant balance to this key; check API Platform billing.',
+  },
+};
+
+test('the OpenAI API card shows its token usage and an honest balance limitation', () => {
+  const { AccountCard } = loadClient().__test;
+  const card = AccountCard({
+    account: OPENAI,
+    tokenUsage: {
+      total: 52208,
+      sessions: 1,
+      routes: [{ provider: 'openai-api', model: 'gpt-6-luna', total: 52208 }],
+    },
+    t,
+  });
+  const text = texts(card).join(' | ');
+  assert.match(text, /OpenAI API/);
+  assert.match(text, /52k/);
+  assert.match(text, /Sessions/);
+  assert.match(text, /gpt-6-luna/);
+  assert.match(text, /does not expose credit-grant balance/);
+  assert.doesNotMatch(text, /Balance \| \$/);
+  assert.doesNotMatch(text, /No per-key cap/);
+});
+
+test('the sidebar foot carries the OpenAI API line and explains its unavailable balance', () => {
+  const { BalanceSummary } = loadClient().__test;
+  const state = {
+    data: { accounts: { moonshotai: KIMI, 'openai-api': OPENAI }, order: ['moonshotai', 'openai-api'] },
+    error: null,
+    loading: false,
+    quota: null,
+  };
+  const usageStore = { subscribe: () => () => {}, getSnapshot: () => state };
+  const summary = BalanceSummary({ usageStore, translate: t, wide: true });
+  const names = byClass(summary, 'dshpu-balanceName');
+  const values = byClass(summary, 'dshpu-balanceValue');
+  assert.deepEqual(names.map(plainText), ['ChatGPT', 'OpenAI API', 'Kimi']);
+  assert.match(texts(values[1]).join(' '), /--\.--/);
+  assert.equal(names[1].props.title, OPENAI.note.message);
+  assert.match(summary.props['aria-label'], /OpenAI API: no key limit, balance --\.--/);
+});
+
 const PRO100 = {
   provider: 'chatgpt',
   label: 'ChatGPT',
@@ -231,7 +287,8 @@ test('ChatGPT reserves the second row before the first fetch and during quota fa
   const { BalanceSummary, QuotaCard } = loadClient().__test;
   const accounts = { openrouter: { label: 'OpenRouter' }, zai: { label: 'Z.AI' }, moonshotai: KIMI, deepseek: { label: 'DeepSeek' } };
   for (const [id, account] of Object.entries(accounts)) account.id = id;
-  const expected = ['DeepSeek API', 'ChatGPT', 'Kimi', 'Z.AI', 'OpenRouter'];
+  const expectedWithoutOpenAI = ['DeepSeek API', 'ChatGPT', 'Kimi', 'Z.AI', 'OpenRouter'];
+  const expectedAll = ['DeepSeek API', 'ChatGPT', 'OpenAI API', 'Kimi', 'Z.AI', 'OpenRouter'];
   for (const state of [
     { data: null, loading: true },
     { data: { accounts }, quota: null },
@@ -240,10 +297,15 @@ test('ChatGPT reserves the second row before the first fetch and during quota fa
   ]) {
     const usageStore = { getSnapshot: () => state };
     const summary = BalanceSummary({ usageStore, translate: t, wide: true });
+    const expected = state.data == null ? expectedAll : expectedWithoutOpenAI;
     assert.deepEqual(byClass(summary, 'dshpu-balanceName').map(plainText), expected);
     assert.equal(plainText(byClass(summary, 'dshpu-balanceValue')[1]), '--');
     assert.equal(plainText(byClass(summary, 'dshpu-balanceSep')[1]), '');
-    assert.match(summary.props.title, /DeepSeek API.*ChatGPT --.*Kimi.*Z\.AI.*OpenRouter/);
+    if (state.data == null) {
+      assert.match(summary.props.title, /DeepSeek API.*ChatGPT -- .*OpenAI API.*--\.--.*Kimi.*Z\.AI.*OpenRouter/);
+    } else {
+      assert.match(summary.props.title, /DeepSeek API.*ChatGPT --.*Kimi.*Z\.AI.*OpenRouter/);
+    }
   }
   assert.equal(plainText(QuotaCard({ t })), 'ChatGPT--');
 });

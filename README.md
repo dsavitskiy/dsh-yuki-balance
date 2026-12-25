@@ -16,6 +16,13 @@ providers' own billing endpoints with the credential reference the inference
 route already uses. Token totals are folded out of the session logs, which is
 the only durable record of what each provider reported.
 
+The paid OpenAI API route (`openai-api`, via `OPENAI_API_KEY`) follows the same
+pattern. Its GPT-6.3 Astra and GPT-6 Luna calls are priced from OpenAI's
+published API list rates and attributed to the OpenAI API account. That
+inference key cannot read the ChatGPT-subscription API credit grant, so the
+card and sidebar line show token usage and mark the balance unavailable rather
+than inventing a remaining amount.
+
 Details: [cost ledger and pill](docs/cost.md) · [usage page](docs/usage.md) ·
 [cost-accounting design](docs/cost-accounting.md).
 

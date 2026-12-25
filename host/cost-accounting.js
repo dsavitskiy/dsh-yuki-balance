@@ -583,6 +583,7 @@ export function createCostRuntime(ctx, config, runtime, helpers) {
     if (typeof source === 'string' && source.startsWith('deepseek')) return 'deepseek-pricing';
     if (source === 'zai-published') return 'zai-pricing';
     if (source === 'moonshot-published') return 'moonshot-pricing';
+    if (source === 'openai-api-published') return 'openai-api-pricing';
     if (source === 'openrouter-preset-endpoint') return 'openrouter-endpoint';
     return 'openrouter-catalog';
   }
@@ -1043,6 +1044,52 @@ export function createCostRuntime(ctx, config, runtime, helpers) {
     }
   }
 
+  /**
+   * Price an unpriced historical record in memory when the current tables can
+   * quote its route. A live Session still writes the priced replacement record;
+   * a cold Session shows the derived figure without rewriting the user's log.
+   */
+  function effectiveRecord(record) {
+    if (
+      record === null ||
+      record === undefined ||
+      config.repriceUnpriced === false ||
+      record.confidence !== 'unpriced' ||
+      typeof record.provider !== 'string' ||
+      typeof record.model !== 'string' ||
+      !Number.isFinite(record.completedAt)
+    ) {
+      return record;
+    }
+    const price = quoteFor(
+      { provider: record.provider, model: record.model },
+      Number.isFinite(record.startedAt) ? record.startedAt : record.completedAt,
+      record.completedAt,
+    );
+    if (price === null) return record;
+    const computed = computeCost(record.usage, price.perMillion);
+    if (computed === null) return record;
+    const chosen = chooseCharged({ computed, reported: null });
+    return {
+      ...record,
+      charged: money(chosen.charged),
+      computed: money(computed),
+      confidence: chosen.confidence,
+      method: methodFor(price.source),
+      currency: price.currency ?? record.currency,
+      pricing: {
+        source: price.source,
+        currency: price.currency ?? 'USD',
+        perMillion: price.perMillion,
+        window: price.window ?? null,
+        windowBasis: price.windowBasis ?? 'completion',
+        asOf: new Date(record.completedAt).toISOString(),
+      },
+      account: billingAccount(record.provider) ?? record.account ?? null,
+      repriced: true,
+    };
+  }
+
   /** Summarize one ledger. */
   function summarize(state) {
     const summary = {
@@ -1126,7 +1173,8 @@ export function createCostRuntime(ctx, config, runtime, helpers) {
     for (const entry of state.messages.values()) {
       if (entry.seq < state.inheritedEventCount) continue;
       seen.add(entry.key);
-      const record = entry.record ?? state.records.get(entry.key);
+      const stored = entry.record ?? state.records.get(entry.key);
+      const record = effectiveRecord(stored);
       const usage = record?.usage ?? entry.usage;
       if (usage !== null) {
         summary.tokens.input += usage.inputTokens;
@@ -1169,7 +1217,8 @@ export function createCostRuntime(ctx, config, runtime, helpers) {
     }
     // A record whose message event was inherited away or otherwise missing
     // still counts; this keeps a cold/forked log from silently dropping cost.
-    for (const record of state.records.values()) {
+    for (const stored of state.records.values()) {
+      const record = effectiveRecord(stored);
       if (record.kind !== 'message' || seen.has(record.key)) continue;
       if (record.messageSeq !== undefined && record.messageSeq < state.inheritedEventCount) continue;
       summary.recorded += 1;
@@ -1181,7 +1230,8 @@ export function createCostRuntime(ctx, config, runtime, helpers) {
       addWindow(record.pricing?.window ?? null, record.charged, 1, record.currency);
       addKind('message', record.charged, 1, record.currency);
     }
-    for (const record of state.calls.values()) {
+    for (const stored of state.calls.values()) {
+      const record = effectiveRecord(stored);
       // A title call is metadata: its record stays, its money does not enter
       // the chat's totals, and it cannot add a second currency to them.
       if (isMetadataCall(record.purpose)) continue;

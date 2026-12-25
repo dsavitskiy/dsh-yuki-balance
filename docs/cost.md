@@ -12,7 +12,7 @@ another tab:
 | --- | --- | --- |
 | **Chat cost** | One durable record per assistant message (and per auxiliary LLM call), summed for this chat and its subagent chats | Recorded; OpenRouter reported actual when available, otherwise list price; DeepSeek peak/off-peak table; Z.AI and Kimi (Moonshot AI) published tables |
 | **Key limit remaining** | `GET https://openrouter.ai/api/v1/key` → `limit_remaining` | Exact, OpenRouter only |
-| **Account balance** | OpenRouter `GET /api/v1/credits`, DeepSeek `GET /user/balance`, Z.AI `GET /api/biz/account/query-customer-account-report`, Kimi `GET /v1/users/me/balance` | Exact |
+| **Account balance** | OpenRouter `GET /api/v1/credits`, DeepSeek `GET /user/balance`, Z.AI `GET /api/biz/account/query-customer-account-report`, Kimi `GET /v1/users/me/balance`; OpenAI API credit grant is not exposed to inference keys | Exact where reported; unavailable for OpenAI API |
 
 The pill shows the current chat tree's cost, then the key's remaining limit and
 the account balance as one pair — `$0.412 · $5.31 / $2.32` — the same shape the
@@ -82,6 +82,14 @@ spend) and the current rate.
   that opted into the 1-hour tier is under-priced by that column's factor;
   K2 models bill no cache write. An id the table does not publish stays
   unpriced.
+* **OpenAI API (`openai-api`) uses OpenAI's published API list prices, not the
+  ChatGPT plan.** GPT-6.3 Astra is $8 input / $40 output / $0.40 cached input /
+  $10 30-minute cache write per 1M tokens; GPT-6 Luna is $0.10 / $0.50 / $0.01 /
+  $0.125. These are paid API Platform rates, so calls funded by the Pro API
+  credit grant are real spend even though no card is charged. The installed DSH
+  OpenAI catalog carries the same Luna rates. An unpriced historical record is
+  re-quoted in memory from its stored usage and timestamps; a live Session also
+  writes the priced replacement record. Models outside the table stay unpriced.
 * **Subagents are first-class.** A child runs in its own Session and writes its
   own records. The Host resolves the chat tree through `sessionQuery` and sums
   each chat's own records, so a `deepseek-v4-pro` child is priced at pro rates
@@ -220,6 +228,11 @@ change intervals, add an account, pin a price, or tune recording:
         baseURL: https://api.moonshot.ai
         balancePath: /v1/users/me/balance
         currency: USD
+      openai-api:
+        kind: openai-api
+        label: OpenAI API
+        apiKeyEnv: OPENAI_API_KEY
+        baseURL: https://api.openai.com/v1
     # Route name -> account id, when inference goes through another route.
     routes:
       openrouter: openrouter
@@ -227,6 +240,7 @@ change intervals, add an account, pin a price, or tune recording:
       deepseek-official: deepseek
       zai: zai
       moonshotai: moonshotai
+      openai-api: openai-api
     # Per-million prices for a model neither a catalog nor a built-in table can
     # price. Keys may be "provider|model" or a model id; `currency` defaults to
     # USD and is what the money rows print.
@@ -236,6 +250,13 @@ change intervals, add an account, pin a price, or tune recording:
         completion: 0.42
         cacheRead: 0.028
 ```
+
+The OpenAI API account uses the inference key to attribute calls and token
+usage, but cannot read the ChatGPT-subscription API credit grant: both the
+legacy credit-grants endpoint and the Admin costs endpoint reject that key
+type. Its popup block therefore shows the computed chat cost and no invented
+account balance; the real grant amount and expiry remain on API Platform
+billing.
 
 A `prices` entry always wins over the live catalog, the preset endpoint price
 and the built-in table. It is meant for a model no catalog can price, not as a
@@ -256,6 +277,10 @@ updates it.
 * Z.AI has no per-request reported-cost endpoint either; the direct price table
   is hand-maintained from Z.AI's published pricing. A model without a published
   price stays `unpriced`, and a price change needs the table updated.
+* OpenAI API calls use the published standard short-context rates with the
+  default 30-minute cache-write tier. The remaining Pro credit grant is not
+  exposed to inference API keys; the account block shows computed chat spend,
+  while grant balance and expiry stay on API Platform billing.
 * Kimi (Moonshot AI) is the same: no per-request cost, a hand-maintained table
   from the Model Inference Pricing page. K3 cache writes are priced at the 5m
   TTL rate, so a 1h-TTL write is under-priced; the K2 series is being retired

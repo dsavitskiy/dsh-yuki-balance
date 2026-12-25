@@ -8,7 +8,7 @@ A left-sidebar entry that opens a page with three figures per AI provider:
 
 | Figure | Source | Scope |
 | --- | --- | --- |
-| **Balance** | OpenRouter `GET /api/v1/credits`, DeepSeek `GET /user/balance`, Z.AI `GET /api/biz/account/query-customer-account-report`, Kimi `GET /v1/users/me/balance` | Exact, from the provider |
+| **Balance** | OpenRouter `GET /api/v1/credits`, DeepSeek `GET /user/balance`, Z.AI `GET /api/biz/account/query-customer-account-report`, Kimi `GET /v1/users/me/balance`; OpenAI API grants are not readable with an inference key | Exact where reported; unavailable for OpenAI API |
 | **Key limit** | OpenRouter `GET /api/v1/key` → `limit` / `limit_remaining` | Exact, per API key |
 | **Total token usage** | Every committed `assistant/message` in this machine's session logs, attributed to its provider route | This machine, all sessions |
 
@@ -18,8 +18,8 @@ balance, key limit, spend the provider reports, tokens used, session count, and
 the top models that produced them.
 
 The sidebar foot carries a compact readout directly above the Settings row: one
-line per provider in the same order as the cards. DeepSeek API, ChatGPT, Kimi,
-Z.AI and OpenRouter come first, followed by custom accounts. ChatGPT shows
+line per provider in the same order as the cards. DeepSeek API, ChatGPT,
+OpenAI API, Kimi, Z.AI and OpenRouter come first, followed by custom accounts. ChatGPT shows
 `--` until a quota window is available. The four columns are name, key
 limit, slash, balance. When the provider publishes a remaining key limit its
 line reads `$15.30  /  $567.33`; with no per-key limit (DeepSeek) the key and
@@ -47,7 +47,7 @@ and card.
 ## How the numbers are produced
 
 * **Balances and key limits** are read with the same credential reference the
-  inference route uses (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `ZAI_API_KEY`),
+  inference route uses (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `ZAI_API_KEY`),
   resolved through `ctx.credentials` per refresh. The snapshot never contains a
   credential, a key fragment, or a request header. Z.AI reports a spendable
   balance and all-time spend, not a per-key cap; a coding-plan key has no
@@ -111,11 +111,17 @@ an account, or remap a route:
         baseURL: https://api.moonshot.ai
         balancePath: /v1/users/me/balance
         currency: USD
+      openai-api:
+        kind: openai-api
+        label: OpenAI API
+        apiKeyEnv: OPENAI_API_KEY
+        baseURL: https://api.openai.com/v1
     routes:                 # llm route name -> account id
       openrouter-pinned: openrouter
       deepseek-official: deepseek
       zai: zai
       moonshotai: moonshotai
+      openai-api: openai-api
 ```
 
 A route the table does not name is matched by account kind prefix
@@ -134,6 +140,14 @@ A route the table does not name is matched by account kind prefix
   balance and no per-key cap. A Kimi Code plan key has usage windows instead of
   a dollar balance and is not this page's source. Moonshot reports spend per
   request only, so this page shows tokens for the route and no dollar spend.
+* OpenAI API (`openai-api`) has no readable balance through the inference key:
+  the legacy `/v1/dashboard/billing/credit_grants` and the Admin
+  `/v1/organization/costs` endpoints both return 403 for it. The card and
+  sidebar line still appear, count this machine's tokens for GPT-6.3 Astra and
+  GPT-6 Luna, and the line shows `--.--` with a tooltip explaining the
+  limitation. The cost pill separately prices their local usage at OpenAI's
+  published API list rates. Neither is presented as the remaining Pro credit
+  grant; that figure and its expiry are on the API Platform billing page.
 * OpenRouter's `/credits` endpoint requires a management key. With an ordinary
   inference key the key limit still renders and the card says account credits
   are unavailable.

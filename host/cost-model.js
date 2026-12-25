@@ -221,6 +221,38 @@ export function moonshotPriceAt(model, at = null) {
   return priceFromMillion(row, 'moonshot-published', at);
 }
 
+/**
+ * OpenAI API list prices for the models exposed by the private `openai-api`
+ * route, USD per 1M tokens. These are paid API Platform rates, independent of
+ * the ChatGPT-plan subscription already represented by `openai-siwc`.
+ *
+ * Sources read on 2026-12-25:
+ * - GPT-6.3 Astra: input $8, output $40, cached input $0.40, 30-minute cache
+ *   write $10 (the standard short-context rates).
+ * - GPT-6 Luna: input $0.10, output $0.50, cached input $0.01, 30-minute cache
+ *   write $0.125; these match the installed DSH OpenAI catalog used by the
+ *   route itself.
+ *
+ * A model outside this table stays unpriced rather than borrowing a plan or
+ * neighbouring model's rate.
+ */
+export const OPENAI_API_PRICES = {
+  'gpt-6.3-astra': { prompt: 8, completion: 40, cacheRead: 0.4, cacheWrite: 10 },
+  'gpt-6-luna': { prompt: 0.1, completion: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+};
+
+/**
+ * Price one call made through the paid OpenAI API route.
+ * @param model - OpenAI API model id.
+ * @param at - epoch milliseconds used as the price timestamp.
+ * @returns price shape in USD, or null for an unpublished model.
+ */
+export function openAiApiPriceAt(model, at = null) {
+  const row = OPENAI_API_PRICES[model];
+  if (row === undefined) return null;
+  return priceFromMillion(row, 'openai-api-published', at);
+}
+
 
 /**
  * Pick the DeepSeek window for one request. The provider documentation does

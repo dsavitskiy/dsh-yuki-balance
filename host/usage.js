@@ -50,6 +50,12 @@ const DEFAULT_ACCOUNTS = {
     baseURL: 'https://api.deepseek.com',
     balancePath: '/user/balance',
   },
+  'openai-api': {
+    kind: 'openai-api',
+    label: 'OpenAI API',
+    apiKeyEnv: 'OPENAI_API_KEY',
+    baseURL: 'https://api.openai.com/v1',
+  },
   zai: {
     kind: 'zai',
     label: 'Z.AI',
@@ -83,6 +89,7 @@ const DEFAULT_ROUTES = {
   'openrouter-pinned': 'openrouter',
   deepseek: 'deepseek',
   'deepseek-official': 'deepseek',
+  'openai-api': 'openai-api',
   zai: 'zai',
   moonshotai: 'moonshotai',
 };
@@ -425,10 +432,38 @@ async function readMoonshotAccount(ctx, account, config, signal) {
   };
 }
 
+/**
+ * The paid OpenAI API route. Its inference key can use the ChatGPT-subscription
+ * API credit grant but cannot read grant balances: the legacy credit-grants
+ * endpoint and the Admin costs endpoint reject this key type. Keep the balance
+ * explicitly unavailable instead of inventing one from local usage. Token
+ * totals still come from the session ledger.
+ */
+async function readOpenAiApiAccount(ctx, account) {
+  const resolved = await resolveApiKey(ctx, account);
+  if (resolved.value === undefined) {
+    return { ok: false, error: { code: 'no-credential', message: `${account.apiKeyEnv}: ${resolved.reason}` } };
+  }
+  return {
+    ok: true,
+    currency: 'USD',
+    key: undefined,
+    balance: null,
+    usage: null,
+    budget: null,
+    freeTier: false,
+    note: {
+      code: 'balance-unavailable',
+      message: 'OpenAI API does not expose credit-grant balance to this key; check API Platform billing.',
+    },
+  };
+}
+
 /** Dispatch one account to its provider reader. */
 async function readAccount(ctx, account, config, signal) {
   if (account.kind === 'openrouter') return readOpenRouterAccount(ctx, account, config, signal);
   if (account.kind === 'deepseek') return readDeepSeekAccount(ctx, account, config, signal);
+  if (account.kind === 'openai-api') return readOpenAiApiAccount(ctx, account);
   if (account.kind === 'zai') return readZaiAccount(ctx, account, config, signal);
   if (account.kind === 'moonshot') return readMoonshotAccount(ctx, account, config, signal);
   return { ok: false, error: { code: 'unsupported-kind', message: `Unknown account kind "${String(account.kind)}"` } };

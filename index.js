@@ -15,7 +15,14 @@
  * @module dsh-yuki-balance
  */
 
-import { catalogCandidates, moonshotPriceAt, perMillionFromPricing, selectPresetEndpoint, zaiPriceAt } from './host/cost-model.js';
+import {
+  catalogCandidates,
+  moonshotPriceAt,
+  openAiApiPriceAt,
+  perMillionFromPricing,
+  selectPresetEndpoint,
+  zaiPriceAt,
+} from './host/cost-model.js';
 import { createCostRuntime } from './host/cost-accounting.js';
 
 /** Cordis plugin name, used by the loader row. */
@@ -52,6 +59,12 @@ const DEFAULT_ACCOUNTS = {
     baseURL: 'https://api.deepseek.com',
     balancePath: '/user/balance',
   },
+  'openai-api': {
+    kind: 'openai-api',
+    label: 'OpenAI API',
+    apiKeyEnv: 'OPENAI_API_KEY',
+    baseURL: 'https://api.openai.com/v1',
+  },
   zai: {
     kind: 'zai',
     label: 'Z.AI',
@@ -83,6 +96,7 @@ const DEFAULT_ROUTES = {
   'openrouter-pinned': 'openrouter',
   deepseek: 'deepseek',
   'deepseek-official': 'deepseek',
+  'openai-api': 'openai-api',
   zai: 'zai',
   moonshotai: 'moonshotai',
 };
@@ -583,10 +597,39 @@ async function readMoonshotAccount(ctx, account, config, signal) {
   };
 }
 
+/**
+ * The paid OpenAI API route. Its inference key can use the ChatGPT-subscription
+ * API credit grant but cannot read grant balances: the legacy credit-grants
+ * endpoint and the Admin costs endpoint reject this key type. Keep the balance
+ * explicitly unavailable instead of inventing one from local usage. Token
+ * totals still come from the session ledger, and the cost ledger prices the
+ * route from OpenAI's published API list rates.
+ */
+async function readOpenAiApiAccount(ctx, account) {
+  const resolved = await resolveApiKey(ctx, account);
+  if (resolved.value === undefined) {
+    return { ok: false, error: { code: 'no-credential', message: `${account.apiKeyEnv}: ${resolved.reason}` } };
+  }
+  return {
+    ok: true,
+    currency: 'USD',
+    key: undefined,
+    balance: null,
+    usage: null,
+    budget: null,
+    freeTier: false,
+    note: {
+      code: 'balance-unavailable',
+      message: 'OpenAI API does not expose credit-grant balance to this key; check API Platform billing.',
+    },
+  };
+}
+
 /** Dispatch one account to its provider reader. */
 async function readAccount(ctx, account, config, signal) {
   if (account.kind === 'openrouter') return readOpenRouterAccount(ctx, account, config, signal);
   if (account.kind === 'deepseek') return readDeepSeekAccount(ctx, account, config, signal);
+  if (account.kind === 'openai-api') return readOpenAiApiAccount(ctx, account);
   if (account.kind === 'zai') return readZaiAccount(ctx, account, config, signal);
   if (account.kind === 'moonshot') return readMoonshotAccount(ctx, account, config, signal);
   return { ok: false, error: { code: 'unsupported-kind', message: `Unknown account kind "${String(account.kind)}"` } };
@@ -851,6 +894,9 @@ function createRuntime(ctx, config) {
     // Likewise a direct Kimi (Moonshot AI) route: Moonshot publishes a USD
     // table and its API reports no per-request cost.
     if (kind === 'moonshot') return moonshotPriceAt(route.model, at);
+    // The paid OpenAI API route uses OpenAI's own API list prices, not the
+    // ChatGPT subscription's included-plan accounting or OpenRouter's catalog.
+    if (kind === 'openai-api') return openAiApiPriceAt(route.model, at);
     let pricedModel = route.model;
     if (pricedModel.startsWith('@preset/')) {
       const pinned = state.presets.get(pricedModel.slice('@preset/'.length));

@@ -10,6 +10,7 @@ import {
   isDeepSeekPeak,
   normalizeUsage,
   moonshotPriceAt,
+  openAiApiPriceAt,
   perMillionFromPricing,
   selectPresetEndpoint,
   zaiPriceAt,
@@ -89,6 +90,23 @@ test('Kimi published prices price the direct Moonshot route', () => {
   assert.equal(moonshotPriceAt('kimi-k4'), null);
   // 1M input + 1M output on kimi-k2.6 is $0.95 + $4.00.
   assert.equal(computeCost({ inputTokens: 1_000_000, outputTokens: 1_000_000 }, k26.perMillion), 4.95);
+});
+
+test('paid OpenAI API list prices price Astra and Luna, never the ChatGPT plan', () => {
+  const astra = openAiApiPriceAt('gpt-6.3-astra', monday(2));
+  assert.equal(astra.source, 'openai-api-published');
+  assert.deepEqual(astra.perMillion, { prompt: 8, completion: 40, cacheRead: 0.4, cacheWrite: 10 });
+  const luna = openAiApiPriceAt('gpt-6-luna', monday(2));
+  assert.equal(luna.source, 'openai-api-published');
+  assert.deepEqual(luna.perMillion, { prompt: 0.1, completion: 0.5, cacheRead: 0.01, cacheWrite: 0.125 });
+  assert.equal(computeCost({ inputTokens: 1_000_000, outputTokens: 1_000_000 }, astra.perMillion), 48);
+  assert.equal(computeCost({ inputTokens: 1_000_000, outputTokens: 1_000_000 }, luna.perMillion), 0.6);
+  // The first live GPT-6 Luna test message: 3 uncached input, 31 output,
+  // 52,174 cache-write tokens. $0.00653755 rounds to micro-dollars.
+  const testUsage = { inputTokens: 3, outputTokens: 31, cacheReadTokens: 0, cacheWriteTokens: 52174 };
+  assert.ok(Math.abs(computeCost(testUsage, luna.perMillion) - 0.00653755) < 1e-12);
+  assert.equal(openAiApiPriceAt('gpt-6-sol'), null);
+  assert.equal(openAiApiPriceAt('unknown'), null);
 });
 
 test('reported actual wins and computed is the fallback', () => {
