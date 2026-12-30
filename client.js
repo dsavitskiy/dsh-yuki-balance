@@ -269,6 +269,8 @@ window.__ModuleLoader__.load({
   .dshpb-details dt{overflow-wrap:anywhere}
   .dshpb-details dd{color:var(--dsw-alias-label-secondary,CanvasText);font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:break-word}
   .dshpb-heading{grid-column:1 / -1;color:var(--dsw-alias-label-primary,CanvasText);font-weight:500;margin-top:2px}
+  .dshpb-heading a{color:inherit;text-decoration:none}
+  .dshpb-heading a:hover,.dshpb-heading a:focus-visible{text-decoration:underline}
   .dshpb-heading:not(:first-child){border-top:.5px solid var(--dsw-alias-border-l1,rgba(128,128,128,.25));padding-top:8px;margin-top:6px}
   .dshpb-note{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary,currentColor));margin-top:10px;font-size:11px;line-height:16px;flex:none}
   .dshpb-warn{color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-label-secondary,currentColor))}
@@ -545,6 +547,49 @@ window.__ModuleLoader__.load({
           });
         }
         return segments;
+      }
+
+      // The card shows the membership shared by chats and subagents even
+      // when the closed pill is reporting another provider's cost or quota.
+      function planRows(quota, active, kimiPlan, now, t) {
+        const entries = [];
+        function addPlan(provider, kimi) {
+          const key = kimi ? 'kimi' : 'active';
+          const title = kimi
+            ? h('a', { href: kimiConsole, target: '_blank', rel: 'noopener noreferrer', title: 'Kimi Code Console' }, kimiPlanLabel + ' ↗')
+            : [provider.label, planTierLabel(provider)].filter(Boolean).join(' · ') || t('dialog.plan');
+          entries.push({ key: key + '-heading', heading: title });
+          if (!provider) {
+            entries.push({ key: key + '-status', label: t('dialog.status'), value: t('dialog.unavailable') });
+            return;
+          }
+          for (const window of Array.isArray(provider.windows) ? provider.windows : []) {
+            if (!Number.isFinite(window?.usedPercent)) continue;
+            entries.push({
+              key: key + '-quota-' + String(window.id),
+              label: t('dialog.windowLabel', { label: window.label }),
+              value: t('dialog.windowValue', {
+                used: kimi ? kimiPercent(window.usedPercent) : String(Math.round(window.usedPercent)),
+                time: formatWhen(Date.parse(window.resetsAt)),
+              }),
+            });
+          }
+          if (typeof provider.resetCredits === 'number') {
+            entries.push({ key: key + '-reset-credits', label: t('dialog.resetCredits'), value: String(provider.resetCredits) });
+          }
+          const stamp = Date.parse(provider.fetchedAt ?? quota?.generatedAt);
+          entries.push({
+            key: key + '-updated',
+            label: t('dialog.updatedLabel'),
+            value: Number.isFinite(stamp) ? formatAge(Math.max(0, now - stamp), t) : t('dialog.never'),
+          });
+        }
+        if (active || kimiPlan) addPlan(active, kimiPlan);
+        if (!kimiPlan) {
+          const membership = kimiQuota(quota);
+          if (membership) addPlan(membership, true);
+        }
+        return entries;
       }
 
       /** Small circle-dollar glyph shared by the pill and its dialog title. */
@@ -1104,7 +1149,7 @@ window.__ModuleLoader__.load({
         const price = data === null || data === undefined ? null : data.price;
         const route = data === null || data === undefined ? null : data.route;
         const accounts = data === null || data === undefined ? null : data.accounts;
-        const account = route === null || route === undefined || accounts === null ? null : accounts[route.account];
+        const account = accounts?.[route?.account] ?? null;
         const subtree = useSessionTreeUsage(useSessions, sessionId, route);
         const { open, setOpen, rootRef, panelRef, pos } = useStatDialog();
 
@@ -1259,51 +1304,8 @@ window.__ModuleLoader__.load({
         }
 
         const note = [];
-        // Freshness belongs with the figures it describes, not in a footer note.
-        const freshnessMs = quotaProvider !== undefined
-          ? (() => {
-              const stamp = quotaProvider.fetchedAt ?? (data !== null && data !== undefined ? data.quota?.generatedAt : undefined);
-              const parsed = typeof stamp === 'string' ? Date.parse(stamp) : null;
-              return parsed !== null && Number.isFinite(parsed) ? parsed : null;
-            })()
-          : updatedAt ?? null;
-        const freshness = freshnessMs === null ? t('dialog.never') : formatAge(Math.max(0, now - freshnessMs), t);
-
-        const quotaEntries = [];
-        if (kimiPlan) {
-          quotaEntries.push({
-            key: 'kimi', label: kimiPlanLabel,
-            value: h('a', { href: kimiConsole, target: '_blank', rel: 'noopener noreferrer' }, 'Kimi Code Console'),
-          });
-        }
-        if (quotaProvider !== undefined) {
-          if (!kimiPlan) quotaEntries.push({
-            key: 'plan',
-            label: t('dialog.plan'),
-            value: planTierLabel(quotaProvider) ?? '—',
-          });
-          for (const window of Array.isArray(quotaProvider.windows) ? quotaProvider.windows : []) {
-            if (window === null || typeof window !== 'object' || typeof window.usedPercent !== 'number') continue;
-            const reset = typeof window.resetsAt === 'string' ? Date.parse(window.resetsAt) : null;
-            quotaEntries.push({
-              key: 'quota-' + String(window.id),
-              label: t('dialog.windowLabel', { label: window.label }),
-              value: t('dialog.windowValue', {
-                used: kimiPlan ? kimiPercent(window.usedPercent) : String(Math.round(window.usedPercent)),
-                time: reset === null || !Number.isFinite(reset) ? '—' : formatWhen(reset),
-              }),
-            });
-          }
-          if (typeof quotaProvider.resetCredits === 'number') {
-            quotaEntries.push({
-              key: 'reset-credits',
-              label: t('dialog.resetCredits'),
-              value: String(quotaProvider.resetCredits),
-            });
-          }
-        } else if (!kimiPlan) {
-          quotaEntries.push({ key: 'billing', label: t('dialog.billing'), value: t('dialog.billingElsewhere') });
-        }
+        const quotaEntries = open ? planRows(data?.quota, quotaProvider, kimiPlan, now, t) : [];
+        const freshness = updatedAt == null ? t('dialog.never') : formatAge(Math.max(0, now - updatedAt), t);
 
         const dialog =
           open === false
@@ -1343,18 +1345,15 @@ window.__ModuleLoader__.load({
                     h(
                       'dl',
                       { ref: detailsRef, className: 'dshpb-details', tabIndex: 0, onScroll: updateScrollState },
+                      renderRows(quotaEntries),
                       renderRows(costEntries),
                       sessionEntries.length === 0 ? null : h('dt', { key: 'session-heading', className: 'dshpb-heading' }, t('dialog.session')),
                       renderRows(sessionEntries),
-                      planMetered
-                        ? h('dt', { key: 'quota-heading', className: 'dshpb-heading' }, t('dialog.plan'))
-                        : null,
-                      planMetered ? renderRows(quotaEntries) : null,
                       accountEntries.length === 0
                         ? null
                         : h('dt', { key: 'accounts-heading', className: 'dshpb-heading' }, t('dialog.accounts')),
                       renderRows(accountEntries),
-                      kimiPlan && !quotaProvider ? null : renderRows([{ key: 'updated', label: t('dialog.updatedLabel'), value: freshness }]),
+                      planMetered ? null : renderRows([{ key: 'updated', label: t('dialog.updatedLabel'), value: freshness }]),
                     ),
                     canScrollDown
                       ? h(

@@ -24,6 +24,12 @@ subagent chat, other LLM calls, total, by model, by peak/off-peak window,
 coverage, then one block per API account the chat paid (key limit, balance,
 spend) and the current rate.
 
+Open **Cost & budget** to see Kimi Code Pro usage even when another model
+handles the chat. The card shows the percentage used and local reset time for
+each membership window, including both monthly limits. These are account-wide
+figures. Each plan has its own update time. The closed pill stays on the
+current route, and API charges remain separate.
+
 ## How the numbers are produced
 
 * **Every assistant message gets its own cost record.** The Host listens to
