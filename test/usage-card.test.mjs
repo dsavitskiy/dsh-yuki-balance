@@ -275,8 +275,8 @@ test('the sidebar and full usage page agree on the plan before and after the fir
     const plans = grid.children.filter(child => child.type === KimiPlanCard);
     assert.equal(plans.length, show ? 1 : 0);
     if (!show) continue;
-    assert.equal(plainText(byClass(summary, 'dshpu-balanceValue')[1]), 'Pro');
-    assert.match(summary.props.title, /Kimi Code Pro.*Kimi API: no key limit, balance \$0\.00/);
+    assert.equal(plainText(byClass(summary, 'dshpu-balanceValue')[1]), '--');
+    assert.match(summary.props.title, /Kimi Code Quota unavailable.*Kimi API: no key limit, balance \$0\.00/);
     const card = KimiPlanCard(plans[0].props);
     assert.match(plainText(card), history ? /Tokens42Sessions3/ : /Tokens0Sessions0/);
     assert.match(plainText(card), /View quota/);
@@ -315,4 +315,34 @@ test('the first host snapshot describes the plan without resolving or exposing c
     assert.doesNotMatch(payload, /private-test-mask|KIMI_CODE_API_KEY/);
   }
   assert.deepEqual(called, Array(3).fill('KIMI_CODE_API_KEY'));
+});
+
+test('Kimi shows the tighter monthly and 5h figures, with all windows on the card, independently of ChatGPT', () => {
+  const { BalanceSummary, UsagePage, KimiPlanCard } = loadClient().__test;
+  const resetsAt = new Date(Date.now() + 3600000).toISOString();
+  const windows = [
+    { id: 'limit_5h', label: '5h', usedPercent: 1.35, remainingPercent: 98.65, resetsAt },
+    { id: 'limit_month_code', label: 'Monthly Code', usedPercent: 0.07, remainingPercent: 99.93, resetsAt },
+    { id: 'limit_month_total', label: 'Monthly total', usedPercent: 0.15, remainingPercent: 99.85, resetsAt },
+  ];
+  const plan = { ok: true, routes: ['kimi-plan'], windows };
+  const state = usageState({ providers: { 'kimi-plan': plan, chatgpt: PRO100 } });
+  state.data.kimiPlanConfigured = true;
+  state.data.tokens = { totals: null, accounts: {}, finishedAt: null };
+  const props = { usageStore: { getSnapshot: () => state }, translate: t, wide: true };
+  const sidebar = BalanceSummary(props);
+  assert.equal(plainText(byClass(sidebar, 'dshpu-balanceValue')[0]), '1w 0% used');
+  assert.equal(plainText(byClass(sidebar, 'dshpu-balanceKey')[1]), '5h 1.35%');
+  assert.equal(plainText(byClass(sidebar, 'dshpu-balanceValue')[1]), 'mo 0.15% used');
+  const card = byClass(UsagePage(props), 'dshpu-grid')[0].children.find(c => c.type === KimiPlanCard);
+  const text = plainText(KimiPlanCard(card.props));
+  assert.match(text, /Monthly Code0.07% used · 99.93% left · resets/);
+  assert.match(text, /Monthly total0.15% used · 99.85% left/);
+  assert.doesNotMatch(text, /\$/);
+  plan.ok = false;
+  assert.equal(plainText(byClass(BalanceSummary(props), 'dshpu-balanceValue')[1]), '--');
+  assert.doesNotMatch(plainText(KimiPlanCard(card.props)), /%/);
+  plan.ok = true;
+  for (const w of windows) w.resetsAt = '2000-01-01T00:00:00Z';
+  assert.equal(plainText(byClass(BalanceSummary(props), 'dshpu-balanceValue')[1]), '--');
 });

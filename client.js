@@ -23,6 +23,31 @@ window.__ModuleLoader__.load({
     }
 
     const kimiPlanLabel = 'Kimi Code · Pro';
+    // Keep small membership readings visible instead of rounding them to 0%.
+    function kimiPercent(value) {
+      if (value > 0 && value < 0.01) return '<0.01';
+      if (value > 99.99 && value < 100) return '>99.99';
+      return String(Number(value.toFixed(2)));
+    }
+
+    function kimiQuota(quota) {
+      const plan = quota?.providers?.['kimi-plan'];
+      if (!plan?.ok || !Array.isArray(plan.windows)) return undefined;
+      const windows = plan.windows.filter(w =>
+        Number.isFinite(w?.usedPercent) && Number.isFinite(w.remainingPercent) && Date.parse(w.resetsAt) > Date.now());
+      return windows.length ? { ...plan, windows } : undefined;
+    }
+
+    function compactKimiWindows(windows) {
+      const monthly = windows.filter(w => w.id.startsWith('limit_month_'));
+      const short = windows.filter(w => !w.id.startsWith('limit_month_'));
+      // The more consumed monthly window is the tighter one. Show both on the card.
+      if (monthly.length) {
+        const tight = monthly.reduce((a, b) => a.usedPercent >= b.usedPercent ? a : b);
+        short.push({ ...tight, label: 'mo' });
+      }
+      return short;
+    }
     const kimiConsole = 'https://www.kimi.ai/code/console';
 
     /** Chat cost, key limit, and account balance under the composer. */
@@ -487,6 +512,7 @@ window.__ModuleLoader__.load({
             : [];
         const routeId = route !== null && route !== undefined && typeof route.provider === 'string' ? route.provider : null;
         if (routeId === null) return undefined;
+        if (routeId === 'kimi-plan') return kimiQuota(quota);
         // A provider's windows belong to the routes it names; another route
         // selected means that provider's budget is not what this is about.
         return providers.find(
@@ -503,9 +529,10 @@ window.__ModuleLoader__.load({
         const provider = quotaProviderFor(quota, route);
         if (provider === undefined || !Array.isArray(provider.windows)) return [];
         const segments = [];
-        for (const window of provider.windows) {
+        const kimi = route?.provider === 'kimi-plan';
+        for (const window of kimi ? compactKimiWindows(provider.windows) : provider.windows) {
           if (window === null || typeof window !== 'object' || typeof window.remainingPercent !== 'number') continue;
-          const percent = Math.round(window.usedPercent);
+          const percent = kimi ? kimiPercent(window.usedPercent) : Math.round(window.usedPercent);
           const label = typeof window.label === 'string' ? window.label : window.id;
           const reset = typeof window.resetsAt === 'string' ? Date.parse(window.resetsAt) : null;
           segments.push({
@@ -1153,7 +1180,7 @@ window.__ModuleLoader__.load({
           t,
         );
         const kimiPlan = route?.provider === 'kimi-plan';
-        if (kimiPlan) planWindows.push({ key: 'kimi-plan', text: kimiPlanLabel, aria: kimiPlanLabel });
+        if (kimiPlan && !planWindows.length) planWindows.push({ key: 'kimi-plan', text: kimiPlanLabel, aria: kimiPlanLabel });
         // A plan-metered route reports time instead of money, but a chat tree
         // that also spent money (an earlier model, a paid subagent) keeps the
         // cost segment: hiding real spend behind a subscription would be worse.
@@ -1248,8 +1275,9 @@ window.__ModuleLoader__.load({
             key: 'kimi', label: kimiPlanLabel,
             value: h('a', { href: kimiConsole, target: '_blank', rel: 'noopener noreferrer' }, 'Kimi Code Console'),
           });
-        } else if (quotaProvider !== undefined) {
-          quotaEntries.push({
+        }
+        if (quotaProvider !== undefined) {
+          if (!kimiPlan) quotaEntries.push({
             key: 'plan',
             label: t('dialog.plan'),
             value: planTierLabel(quotaProvider) ?? '—',
@@ -1261,7 +1289,7 @@ window.__ModuleLoader__.load({
               key: 'quota-' + String(window.id),
               label: t('dialog.windowLabel', { label: window.label }),
               value: t('dialog.windowValue', {
-                used: String(Math.round(window.usedPercent)),
+                used: kimiPlan ? kimiPercent(window.usedPercent) : String(Math.round(window.usedPercent)),
                 time: reset === null || !Number.isFinite(reset) ? '—' : formatWhen(reset),
               }),
             });
@@ -1273,7 +1301,7 @@ window.__ModuleLoader__.load({
               value: String(quotaProvider.resetCredits),
             });
           }
-        } else {
+        } else if (!kimiPlan) {
           quotaEntries.push({ key: 'billing', label: t('dialog.billing'), value: t('dialog.billingElsewhere') });
         }
 
@@ -1326,7 +1354,7 @@ window.__ModuleLoader__.load({
                         ? null
                         : h('dt', { key: 'accounts-heading', className: 'dshpb-heading' }, t('dialog.accounts')),
                       renderRows(accountEntries),
-                      kimiPlan ? null : renderRows([{ key: 'updated', label: t('dialog.updatedLabel'), value: freshness }]),
+                      kimiPlan && !quotaProvider ? null : renderRows([{ key: 'updated', label: t('dialog.updatedLabel'), value: freshness }]),
                     ),
                     canScrollDown
                       ? h(
@@ -1678,20 +1706,9 @@ window.__ModuleLoader__.load({
        * One shared snapshot store: the sidebar icon and the page share a single
        * poller, and a mounted page polls; an unmounted page costs nothing.
        */
-      /**
-       * The plan-metered provider that owns the route in use. This page lists one
-       * such provider (ChatGPT) from the quota plugin; money providers come from
-       * this plugin's own Host snapshot.
-       */
       function chatgptQuota(quota) {
-        const providers =
-          quota !== null && typeof quota === 'object' && quota.providers !== null && typeof quota.providers === 'object'
-            ? Object.values(quota.providers)
-            : [];
-        const found = providers.find(
-          (entry) => entry !== null && typeof entry === 'object' && entry.ok === true && Array.isArray(entry.windows),
-        );
-        return found === undefined ? undefined : found;
+        const plan = quota?.providers?.chatgpt;
+        return plan?.ok && Array.isArray(plan.windows) ? plan : undefined;
       }
 
       /** Local time for a plan-window reset, with the date when it is not today. */
@@ -1738,7 +1755,7 @@ window.__ModuleLoader__.load({
               set({ data: body, error: null });
               let quota = null;
               try {
-                const quotaResponse = await fetch(QUOTA_PATH, {
+                const quotaResponse = await fetch(QUOTA_PATH + (force ? '?refresh=1' : ''), {
                   headers: { accept: 'application/json' },
                   cache: 'no-store',
                   credentials: 'same-origin',
@@ -2068,9 +2085,14 @@ window.__ModuleLoader__.load({
         for (const account of orderedAccounts(data)) {
           const id = account.id;
           if (id === 'kimi-plan') {
+            const windows = kimiQuota(state.quota)?.windows ?? [];
+            const figures = compactKimiWindows(windows).map(w => w.label + ' ' + kimiPercent(w.usedPercent) + '%');
+            const note = windows.map(w => w.label + ' ' + kimiPercent(w.usedPercent) + '% used').join(' · ');
             rows.push({
-              id, name: account.label, key: null, balance: 'Pro',
-              note: 'Open Provider usage for local counts and the Kimi Code quota link.',
+              id, name: account.label,
+              key: figures.length > 1 ? figures.slice(0, -1).join(' · ') : null,
+              balance: figures.length ? figures.at(-1) + ' used' : '--',
+              note: note || 'Quota unavailable. Check the Kimi Code Console.',
             });
             continue;
           }
@@ -2103,7 +2125,8 @@ window.__ModuleLoader__.load({
         }
 
         const detail = rows.map((row) => {
-          if (row.id === 'chatgpt' || row.id === 'kimi-plan') return row.name + ' ' + [row.key, row.balance].filter(Boolean).join(' · ');
+          if (row.id === 'kimi-plan') return row.name + ' ' + row.note;
+          if (row.id === 'chatgpt') return row.name + ' ' + [row.key, row.balance].filter(Boolean).join(' · ');
           const key = row.unavailable ? t('foot.unavailable') : row.key === null ? t('foot.noKey') : t('foot.left', { amount: row.key });
           const balance = row.unavailable ? t('foot.unavailable') : t('foot.balance', { amount: row.balance });
           return t('foot.row', { name: row.name, key, balance });
@@ -2148,12 +2171,20 @@ window.__ModuleLoader__.load({
         );
       }
 
-      function KimiPlanCard({ tokens, t }) {
+      function KimiPlanCard({ tokens, quota, t }) {
+        const windows = kimiQuota(quota)?.windows ?? [];
         return h('article', { className: 'dshpu-card' },
           h('div', { className: 'dshpu-cardHead' },
             h('h2', { className: 'dshpu-cardName' }, kimiPlanLabel),
             h('a', { href: kimiConsole, target: '_blank', rel: 'noopener noreferrer' }, 'View quota ↗')),
-          h('div', { className: 'dshpu-sub' }, 'Usage on this host. Check shared quota in the Kimi Code Console.'),
+          windows.length ? h('dl', { className: 'dshpu-rows' }, windows.map(w =>
+            h('div', { key: w.id },
+              h('dt', null, w.label),
+              h('dd', null, t('card.windowValue', {
+                used: kimiPercent(w.usedPercent), left: kimiPercent(w.remainingPercent),
+                time: formatResetAt(w.resetsAt),
+              }))))) : h('div', { className: 'dshpu-sub' }, 'Quota unavailable. Check the Kimi Code Console.'),
+          h('div', { className: 'dshpu-sub' }, 'Usage on this host'),
           h('dl', { className: 'dshpu-rows' },
             h('dt', null, t('card.tokens')), h('dd', null, formatCount(tokens.total)),
             h('dt', null, t('card.sessions')), h('dd', null, String(tokens.sessions))));
@@ -2272,7 +2303,7 @@ window.__ModuleLoader__.load({
           const key = account.id;
           if (key === 'chatgpt') return h(QuotaCard, { key, provider: chatgptQuota(state.quota), t });
           const tokenUsage = tokens?.accounts?.[key] ?? EMPTY_TOKEN_USAGE;
-          if (key === 'kimi-plan') return h(KimiPlanCard, { key, tokens: tokenUsage, t });
+          if (key === 'kimi-plan') return h(KimiPlanCard, { key, tokens: tokenUsage, quota: state.quota, t });
           return h(AccountCard, { key, account, tokenUsage, t });
         });
 

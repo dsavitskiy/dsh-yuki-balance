@@ -20,7 +20,7 @@ function loadClient() {
   const patched = source.replace(
     seam,
     '      // Test seam: test/dialog.test.mjs adds `__test` to this return.\n'
-      + '      return { inject, apply, __test: { scopeAccounts, accountRows, costRows, creditSegments, formatWhen, priceFor } };',
+      + '      return { inject, apply, __test: { scopeAccounts, accountRows, costRows, creditSegments, formatWhen, priceFor, quotaSegments } };',
   );
   assert.notEqual(patched, source, 'client factory return statement was not found');
   const sandbox = {
@@ -399,4 +399,15 @@ test('Kimi membership carries no parent price and still shows paid siblings', ()
   assert.match(rows.find(row => row.key === 'cost-sub-starry').value, /Kimi Code · Pro/);
   assert.match(rows.find(row => row.key === 'cost-sub-atlas').value, /0\.4152/);
   assert.match(rows.find(row => row.key === 'cost-total').value, /0\.5442/);
+});
+
+test('the Kimi pill preserves sub-percent usage and never borrows the paid API quota', () => {
+  const { quotaSegments } = loadClient().__test;
+  const windows = [{ label: 'Monthly Code', id: 'limit_month_code', usedPercent: 0.07, remainingPercent: 99.93,
+    resetsAt: new Date(Date.now() + 60000).toISOString() }];
+  const quota = { providers: { 'kimi-plan': { ok: true, windows, routes: ['kimi-plan'] } } };
+  const segments = provider => quotaSegments(quota, { provider }, () => '');
+  assert.equal(segments('kimi-plan')[0].text, 'mo 0.07% used');
+  assert.equal(segments('moonshot').length, 0);
+  assert.equal(segments('openrouter-pinned').length, 0);
 });

@@ -94,9 +94,11 @@ MIT — see [LICENSE](LICENSE).
 ## Kimi Code membership
 
 The sidebar and Provider usage page show Kimi Code separately from Kimi API
-as soon as the membership credential is configured, even without recorded
-messages. The host checks credential presence only. The plan card links to the
-[Kimi Code Console](https://www.kimi.ai/code/console) for quota and usage
-history. Local counts do not estimate the shared remaining quota. Direct
-Moonshot and OpenRouter calls keep their own rates, including in mixed
-sessions and subagent trees.
+as soon as the membership credential is configured. The sidebar reports
+the short window and the more consumed monthly window, marked “mo”. The
+card shows Code and total monthly percentages separately, with remaining
+percentages and local reset times. The numbers come from the host quota
+plugin. A missing reading shows a dash and a [console link](https://www.kimi.ai/code/console).
+Token and session totals are local to this host. Direct Moonshot and
+OpenRouter calls keep their own rates, including in mixed sessions and
+subagent trees.
