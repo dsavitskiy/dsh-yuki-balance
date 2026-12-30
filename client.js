@@ -22,6 +22,9 @@ window.__ModuleLoader__.load({
       return undefined;
     }
 
+    const kimiPlanLabel = 'Kimi Code · Pro';
+    const kimiConsole = 'https://www.kimi.ai/code/console';
+
     /** Chat cost, key limit, and account balance under the composer. */
     function makeCostClient(require) {
       const React = require('react');
@@ -860,6 +863,8 @@ window.__ModuleLoader__.load({
 
       /** One route's quote from the host; the session's own price is the fallback. */
       function priceFor(data, route) {
+        // A subscription child never inherits the paying parent's estimate.
+        if (route?.provider === 'kimi-plan') return null;
         if (data === null || data === undefined) return null;
         const provider = route === null || route === undefined ? null : route.provider;
         const model = route === null || route === undefined ? null : route.model;
@@ -916,6 +921,11 @@ window.__ModuleLoader__.load({
        * Subagents keep their own money section: a child on a paid provider is
        * real spend even when the parent is on a subscription.
        */
+      function onlyKimiPlan(summary) {
+        return summary?.byRoute?.length > 0 && summary.byRoute.every(row => row?.provider === 'kimi-plan') &&
+          !(num(summary.total) > 0);
+      }
+
       function costRows(input, t) {
         const { own, ledger, planMetered, costTotal } = input;
         const entries = [];
@@ -934,7 +944,7 @@ window.__ModuleLoader__.load({
           entries.push({
             key: 'cost-this',
             label: t('dialog.cost'),
-            value: planCovered ? t('dialog.costInPlan') : formatCosts(own.totals, num(own.total), 4) ?? '—',
+            value: onlyKimiPlan(own) ? kimiPlanLabel : planCovered ? t('dialog.costInPlan') : formatCosts(own.totals, num(own.total), 4) ?? '—',
             warn: planCovered === false && unpriced > 0,
           });
           entries.push({
@@ -981,7 +991,8 @@ window.__ModuleLoader__.load({
               label: t('dialog.subagents'),
               value: t('dialog.subagentsValue', {
                 count: num(descendants.sessions) ?? nodes.length,
-                cost: formatCosts(descendants.costs, num(descendants.total), 4) ?? '—',
+                cost: nodes.every(node => onlyKimiPlan(node?.own)) && !(num(descendants.total) > 0)
+                  ? kimiPlanLabel : formatCosts(descendants.costs, num(descendants.total), 4) ?? '—',
               }),
             });
             for (const node of nodes) {
@@ -991,7 +1002,7 @@ window.__ModuleLoader__.load({
                 key: 'cost-sub-' + String(node.id),
                 label: subagentLabel(node),
                 value: t('dialog.subagentRow', {
-                  cost: formatCosts(nodeOwn.totals, num(nodeOwn.total), 4) ?? '—',
+                  cost: onlyKimiPlan(nodeOwn) ? kimiPlanLabel : formatCosts(nodeOwn.totals, num(nodeOwn.total), 4) ?? '—',
                   count: num(nodeOwn.messages) ?? 0,
                 }),
                 className: 'dshpb-sub',
@@ -1033,7 +1044,8 @@ window.__ModuleLoader__.load({
             entries.push({
               key: 'cost-model-' + String(row.provider) + '-' + String(row.model) + '-' + String(row.currency ?? ''),
               label: String(row.provider) + '/' + String(row.model),
-              value: formatMoney(num(row.total) ?? 0, row.currency || 'USD', 4) + ' · ' + t('dialog.messagesValue', { count: num(row.messages) ?? 0 }),
+              value: (row.provider === 'kimi-plan' ? kimiPlanLabel : formatMoney(num(row.total) ?? 0, row.currency || 'USD', 4)) +
+                ' · ' + t('dialog.messagesValue', { count: num(row.messages) ?? 0 }),
             });
           }
         }
@@ -1140,6 +1152,8 @@ window.__ModuleLoader__.load({
           data !== null && data !== undefined ? data.route : null,
           t,
         );
+        const kimiPlan = route?.provider === 'kimi-plan';
+        if (kimiPlan) planWindows.push({ key: 'kimi-plan', text: kimiPlanLabel, aria: kimiPlanLabel });
         // A plan-metered route reports time instead of money, but a chat tree
         // that also spent money (an earlier model, a paid subagent) keeps the
         // cost segment: hiding real spend behind a subscription would be worse.
@@ -1154,7 +1168,7 @@ window.__ModuleLoader__.load({
           data !== null && data !== undefined ? data.quota : null,
           data !== null && data !== undefined ? data.route : null,
         );
-        const planMetered = quotaProvider !== undefined;
+        const planMetered = kimiPlan || quotaProvider !== undefined;
 
         if (costText === null && credits.length === 0 && planWindows.length === 0) return null;
 
@@ -1219,7 +1233,7 @@ window.__ModuleLoader__.load({
 
         const note = [];
         // Freshness belongs with the figures it describes, not in a footer note.
-        const freshnessMs = planMetered
+        const freshnessMs = quotaProvider !== undefined
           ? (() => {
               const stamp = quotaProvider.fetchedAt ?? (data !== null && data !== undefined ? data.quota?.generatedAt : undefined);
               const parsed = typeof stamp === 'string' ? Date.parse(stamp) : null;
@@ -1229,7 +1243,12 @@ window.__ModuleLoader__.load({
         const freshness = freshnessMs === null ? t('dialog.never') : formatAge(Math.max(0, now - freshnessMs), t);
 
         const quotaEntries = [];
-        if (quotaProvider !== undefined) {
+        if (kimiPlan) {
+          quotaEntries.push({
+            key: 'kimi', label: kimiPlanLabel,
+            value: h('a', { href: kimiConsole, target: '_blank', rel: 'noopener noreferrer' }, 'Kimi Code Console'),
+          });
+        } else if (quotaProvider !== undefined) {
           quotaEntries.push({
             key: 'plan',
             label: t('dialog.plan'),
@@ -1281,7 +1300,7 @@ window.__ModuleLoader__.load({
                     h(
                       'span',
                       { className: 'dshpb-titleValue' },
-                      planMetered
+                      kimiPlan ? kimiPlanLabel : planMetered
                         ? planTierLabel(quotaProvider) ?? ''
                         : costText ?? formatCosts(ledger !== null ? ledger.costs : null, costTotal, 4) ?? '—',
                     ),
@@ -1307,7 +1326,7 @@ window.__ModuleLoader__.load({
                         ? null
                         : h('dt', { key: 'accounts-heading', className: 'dshpb-heading' }, t('dialog.accounts')),
                       renderRows(accountEntries),
-                      renderRows([{ key: 'updated', label: t('dialog.updatedLabel'), value: freshness }]),
+                      kimiPlan ? null : renderRows([{ key: 'updated', label: t('dialog.updatedLabel'), value: freshness }]),
                     ),
                     canScrollDown
                       ? h(
@@ -2116,6 +2135,16 @@ window.__ModuleLoader__.load({
         );
       }
 
+      function KimiPlanCard({ tokens, t }) {
+        return h('article', { className: 'dshpu-card' },
+          h('div', { className: 'dshpu-cardHead' },
+            h('h2', { className: 'dshpu-cardName' }, kimiPlanLabel),
+            h('a', { href: kimiConsole, target: '_blank', rel: 'noopener noreferrer' }, 'Kimi Code Console')),
+          h('dl', { className: 'dshpu-rows' },
+            h('dt', null, t('card.tokens')), h('dd', null, formatCount(tokens.total)),
+            h('dt', null, t('card.sessions')), h('dd', null, String(tokens.sessions))));
+      }
+
       /** One plan-metered provider: its windows and their reset times. */
       function QuotaCard({ provider = {}, t }) {
         const windows = Array.isArray(provider.windows) ? provider.windows : [];
@@ -2235,6 +2264,9 @@ window.__ModuleLoader__.load({
               t,
             }),
           );
+
+        const membership = tokens?.accounts?.['kimi-plan'];
+        if (membership) cards.push(h(KimiPlanCard, { key: 'kimi-plan', tokens: membership, t }));
 
         const updatedAt =
           tokens === null

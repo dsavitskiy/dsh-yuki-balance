@@ -669,6 +669,7 @@ function createLedger(ctx, config) {
 
   /** Which account a provider route bills to: configured first, then kind prefix. */
   function accountForProvider(provider) {
+    if (provider === 'kimi-plan') return 'kimi-plan';
     const direct = config.routes[provider];
     if (typeof direct === 'string' && config.accounts[direct] !== undefined) return direct;
     for (const [id, account] of Object.entries(config.accounts)) {

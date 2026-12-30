@@ -554,6 +554,7 @@ export function createCostRuntime(ctx, config, runtime, helpers) {
   /** Quote the list price for one route at one completion time. */
   function quoteFor(route, startedAt, completedAt) {
     if (route === null || route === undefined || typeof route.provider !== 'string' || typeof route.model !== 'string') return null;
+    if (route.provider === 'kimi-plan') return null;
     const configured = configPrice(route);
     if (configured !== null) return configured;
     const accountId = runtime.accountForProvider(route.provider);

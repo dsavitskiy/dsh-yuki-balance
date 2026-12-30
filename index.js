@@ -866,6 +866,7 @@ function createRuntime(ctx, config) {
    * @returns the price, or null when nothing can price the model.
    */
   function priceForRoute(route, accountId, at = Date.now()) {
+    if (route.provider === 'kimi-plan') return null;
     const override = config.prices[`${route.provider}|${route.model}`] ?? config.prices[route.model];
     if (override !== null && typeof override === 'object') {
       return priceFromMillion(
@@ -958,6 +959,7 @@ function createRuntime(ctx, config) {
 
   /** Map a route name to a polled account. */
   function accountForProvider(provider) {
+    if (provider === 'kimi-plan') return null;
     const direct = config.routes[provider];
     if (typeof direct === 'string' && config.accounts[direct] !== undefined) return direct;
     const kinds = Object.entries(config.accounts).map(([id, account]) => [id, account.kind]);

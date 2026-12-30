@@ -90,3 +90,12 @@ running Host. `node --test` is scoped to `test/` because the helpers in
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Kimi Code membership
+
+The `kimi-plan` route uses subscription quota. Its messages retain token
+counts and a separate Kimi Code label. The plan card links to the
+[Kimi Code Console](https://www.kimi.ai/code/console) for quota and usage
+history. Local counts do not estimate the shared remaining quota. Direct
+Moonshot and OpenRouter calls keep their own rates, including in mixed
+sessions and subagent trees.

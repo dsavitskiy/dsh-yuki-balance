@@ -19,7 +19,7 @@ function loadClient() {
   const patched = source.replace(
     seam,
     '      // Test seam: test/usage-card.test.mjs adds `__test` to this return.\n'
-      + '      return { inject, apply, __test: { AccountCard, BalanceSummary, QuotaCard } };',
+      + '      return { inject, apply, __test: { AccountCard, BalanceSummary, QuotaCard, KimiPlanCard } };',
   );
   assert.notEqual(patched, source, 'client factory return statement was not found');
   const sandbox = {
@@ -246,4 +246,12 @@ test('ChatGPT reserves the second row before the first fetch and during quota fa
     assert.match(summary.props.title, /DeepSeek API.*ChatGPT --.*Kimi.*Z\.AI.*OpenRouter/);
   }
   assert.equal(plainText(QuotaCard({ t })), 'ChatGPT--');
+});
+
+test('Kimi membership shows local usage and the console without a monetary balance', () => {
+  const { KimiPlanCard } = loadClient().__test;
+  const card = KimiPlanCard({ tokens: { total: 42, sessions: 3 }, t });
+  assert.match(plainText(card), /Kimi Code · Pro.*Console.*Tokens42.*Sessions3/);
+  assert.doesNotMatch(plainText(card), /\$|balance|unlimited|free/i);
+  assert.match(JSON.stringify(card), /https:\/\/www\.kimi\.ai\/code\/console/);
 });

@@ -20,7 +20,7 @@ function loadClient() {
   const patched = source.replace(
     seam,
     '      // Test seam: test/dialog.test.mjs adds `__test` to this return.\n'
-      + '      return { inject, apply, __test: { scopeAccounts, accountRows, costRows, creditSegments, formatWhen } };',
+      + '      return { inject, apply, __test: { scopeAccounts, accountRows, costRows, creditSegments, formatWhen, priceFor } };',
   );
   assert.notEqual(patched, source, 'client factory return statement was not found');
   const sandbox = {
@@ -383,4 +383,20 @@ test('the pill shows a Kimi balance alone, with no key-limit pair', () => {
   assert.equal(segments[0].key, 'balance');
   assert.equal(segments[0].text, '$0.00');
   assert.equal(segments[0].aria, 'balance $0.00');
+});
+
+test('Kimi membership carries no parent price and still shows paid siblings', () => {
+  const { priceFor } = loadClient().__test;
+  const route = { provider: 'kimi-plan', model: 'k3.1-pro' };
+  const data = { price: { rate: 1 }, prices: { 'kimi-plan|k3.1-pro': { rate: 2 } } };
+  assert.equal(priceFor(data, route), null);
+  assert.equal(priceFor(data, { provider: 'moonshot', model: 'kimi-k3.1-pro' }), data.price);
+  const own = { ...PLAN_OWN, byRoute: [{ ...route, messages: 1, total: 0 }] };
+  const ledger = plannerLedger();
+  ledger.descendants.nodes[0].own = own;
+  const rows = costRowsFor({ own, ledger });
+  assert.equal(rows.find(row => row.key === 'cost-this').value, 'Kimi Code · Pro');
+  assert.match(rows.find(row => row.key === 'cost-sub-starry').value, /Kimi Code · Pro/);
+  assert.match(rows.find(row => row.key === 'cost-sub-atlas').value, /0\.4152/);
+  assert.match(rows.find(row => row.key === 'cost-total').value, /0\.5442/);
 });
