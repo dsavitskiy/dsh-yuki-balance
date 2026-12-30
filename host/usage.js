@@ -944,6 +944,15 @@ export function apply(ctx, rawConfig) {
         /* settle() recorded the failure; the page keeps the last good figures */
       }
     }
+    // A configured plan must be discoverable before its first recorded message.
+    // Send only a boolean. This is separate from the paid balance pollers.
+    let kimiPlanConfigured = false;
+    try {
+      const status = await ctx.get('credentials')?.describe?.('KIMI_CODE_API_KEY');
+      kimiPlanConfigured = status?.configured === true;
+    } catch {
+      // The next snapshot retries. Recorded usage remains visible meanwhile.
+    }
     let body;
     try {
       const providerPart = providers.snapshot();
@@ -953,6 +962,7 @@ export function apply(ctx, rawConfig) {
         refreshMs: config.refreshMs,
         accounts: providerPart.accounts,
         order: providerPart.order,
+        kimiPlanConfigured,
         tokens: ledger.snapshot(),
       };
     } catch (error) {

@@ -19,7 +19,7 @@ function loadClient() {
   const patched = source.replace(
     seam,
     '      // Test seam: test/usage-card.test.mjs adds `__test` to this return.\n'
-      + '      return { inject, apply, __test: { AccountCard, BalanceSummary, QuotaCard, KimiPlanCard } };',
+      + '      return { inject, apply, __test: { AccountCard, BalanceSummary, QuotaCard, KimiPlanCard, UsagePage } };',
   );
   assert.notEqual(patched, source, 'client factory return statement was not found');
   const sandbox = {
@@ -150,7 +150,7 @@ test('the sidebar foot lists the Kimi balance beside the other providers', () =>
   const text = texts(summary).join(' | ');
   assert.match(text, /Kimi/);
   assert.match(text, /\$0\.00/);
-  assert.match(summary.props['aria-label'], /Kimi: no key limit, balance \$0\.00/);
+  assert.match(summary.props['aria-label'], /Kimi API: no key limit, balance \$0\.00/);
 });
 
 const PRO100 = {
@@ -231,7 +231,7 @@ test('ChatGPT reserves the second row before the first fetch and during quota fa
   const { BalanceSummary, QuotaCard } = loadClient().__test;
   const accounts = { openrouter: { label: 'OpenRouter' }, zai: { label: 'Z.AI' }, moonshotai: KIMI, deepseek: { label: 'DeepSeek' } };
   for (const [id, account] of Object.entries(accounts)) account.id = id;
-  const expected = ['DeepSeek API', 'ChatGPT', 'Kimi', 'Z.AI', 'OpenRouter'];
+  const expected = ['DeepSeek API', 'ChatGPT', 'Kimi API', 'Z.AI', 'OpenRouter'];
   for (const state of [
     { data: null, loading: true },
     { data: { accounts }, quota: null },
@@ -254,4 +254,65 @@ test('Kimi membership shows local usage and the console without a monetary balan
   assert.match(plainText(card), /Kimi Code · Pro.*Console.*Tokens42.*Sessions3/);
   assert.doesNotMatch(plainText(card), /\$|balance|unlimited|free/i);
   assert.match(JSON.stringify(card), /https:\/\/www\.kimi\.ai\/code\/console/);
+});
+
+test('the sidebar and full usage page agree on the plan before and after the first call', () => {
+  const { BalanceSummary, UsagePage, KimiPlanCard } = loadClient().__test;
+  for (const [configured, history, show] of [
+    [true, false, true], [true, true, true], [false, true, true], [false, false, false],
+  ]) {
+    const state = usageState(null);
+    state.data.kimiPlanConfigured = configured;
+    state.data.tokens = {
+      accounts: history ? { 'kimi-plan': { total: 42, sessions: 3 } } : {},
+      totals: { total: 0, sessions: 0 }, status: history ? 'ready' : 'scanning', finishedAt: null,
+    };
+    const props = { usageStore: { getSnapshot: () => state }, translate: t, wide: true };
+    const summary = BalanceSummary(props);
+    assert.deepEqual(byClass(summary, 'dshpu-balanceName').map(plainText),
+      show ? ['ChatGPT', 'Kimi Code', 'Kimi API'] : ['ChatGPT', 'Kimi API']);
+    const grid = byClass(UsagePage(props), 'dshpu-grid')[0];
+    const plans = grid.children.filter(child => child.type === KimiPlanCard);
+    assert.equal(plans.length, show ? 1 : 0);
+    if (!show) continue;
+    assert.equal(plainText(byClass(summary, 'dshpu-balanceValue')[1]), 'Pro');
+    assert.match(summary.props.title, /Kimi Code Pro.*Kimi API: no key limit, balance \$0\.00/);
+    const card = KimiPlanCard(plans[0].props);
+    assert.match(plainText(card), history ? /Tokens42Sessions3/ : /Tokens0Sessions0/);
+    assert.match(plainText(card), /View quota/);
+    assert.doesNotMatch(plainText(card), /\$|unlimited|free/i);
+  }
+});
+
+test('the first host snapshot describes the plan without resolving or exposing credentials', async () => {
+  const { apply } = await import('../host/usage.js');
+  const called = [];
+  let handler;
+  let configured = true;
+  const credentials = {
+    describe: async ref => {
+      called.push(ref);
+      if (configured === null) throw Error('unavailable');
+      return { configured, masked: 'private-test-mask' };
+    },
+    resolve: () => { called.push('unexpected resolve'); },
+  };
+  apply({
+    webServer: { register: route => { handler = route.handler; } },
+    get: name => name === 'credentials' ? credentials : undefined,
+    effect: (fn, title) => { if (title.endsWith('snapshot route')) fn(); },
+    on() {},
+  }, { accounts: {} });
+  for (configured of [true, false, null]) {
+    let payload;
+    await handler({ method: 'GET', socket: { remoteAddress: '127.0.0.1' } }, {
+      writeHead: code => assert.equal(code, 200),
+      end: text => { payload = text; },
+    });
+    const data = JSON.parse(payload);
+    assert.equal(data.kimiPlanConfigured, configured === true);
+    assert.equal(data.tokens.accounts['kimi-plan'], undefined);
+    assert.doesNotMatch(payload, /private-test-mask|KIMI_CODE_API_KEY/);
+  }
+  assert.deepEqual(called, Array(3).fill('KIMI_CODE_API_KEY'));
 });

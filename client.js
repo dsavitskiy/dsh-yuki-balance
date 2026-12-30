@@ -1991,17 +1991,23 @@ window.__ModuleLoader__.load({
 
       // Share a stable order between the sidebar, its accessible label and the usage page.
       const providerNames = {
-        deepseek: 'DeepSeek API', chatgpt: 'ChatGPT', moonshotai: 'Kimi', zai: 'Z.AI', openrouter: 'OpenRouter',
+        deepseek: 'DeepSeek API', chatgpt: 'ChatGPT', 'kimi-plan': 'Kimi Code', moonshotai: 'Kimi API', zai: 'Z.AI', openrouter: 'OpenRouter',
       };
       function orderedAccounts(data) {
         const accounts = data?.accounts ?? {};
         const order = Array.isArray(data?.order) ? data.order : Object.keys(accounts);
         const rows = [];
         for (const [id, label] of Object.entries(providerNames)) {
+          if (id === 'kimi-plan') {
+            if (data?.kimiPlanConfigured || data?.tokens?.accounts?.[id]) rows.push({ id, label });
+            continue;
+          }
           if (id === 'chatgpt' || data == null) rows.push({ id, label });
           else if (order.includes(id) && accounts[id]) {
             const account = accounts[id];
-            rows.push(id === 'deepseek' && account.label === 'DeepSeek' ? { ...account, label } : account);
+            const useDefault = (id === 'deepseek' && account.label === 'DeepSeek') ||
+              (id === 'moonshotai' && account.label === 'Kimi');
+            rows.push(useDefault ? { ...account, label } : account);
           }
         }
         // Keep custom accounts visible after the built-in providers.
@@ -2061,6 +2067,13 @@ window.__ModuleLoader__.load({
         const rows = [];
         for (const account of orderedAccounts(data)) {
           const id = account.id;
+          if (id === 'kimi-plan') {
+            rows.push({
+              id, name: account.label, key: null, balance: 'Pro',
+              note: 'Open Provider usage for local counts and the Kimi Code quota link.',
+            });
+            continue;
+          }
           if (id === 'chatgpt') {
             const plan = chatgptQuota(state.quota);
             const figures = (plan?.windows ?? []).filter(w => Number.isFinite(w?.usedPercent))
@@ -2090,7 +2103,7 @@ window.__ModuleLoader__.load({
         }
 
         const detail = rows.map((row) => {
-          if (row.id === 'chatgpt') return row.name + ' ' + [row.key, row.balance].filter(Boolean).join(' · ');
+          if (row.id === 'chatgpt' || row.id === 'kimi-plan') return row.name + ' ' + [row.key, row.balance].filter(Boolean).join(' · ');
           const key = row.unavailable ? t('foot.unavailable') : row.key === null ? t('foot.noKey') : t('foot.left', { amount: row.key });
           const balance = row.unavailable ? t('foot.unavailable') : t('foot.balance', { amount: row.balance });
           return t('foot.row', { name: row.name, key, balance });
@@ -2104,7 +2117,7 @@ window.__ModuleLoader__.load({
         const cells = [];
         for (const row of rows) {
           const hasKey = row.key !== null;
-          const figure = text => row.id === 'chatgpt' ? text : h(MoneyText, { text });
+          const figure = text => row.id === 'chatgpt' || row.id === 'kimi-plan' ? text : h(MoneyText, { text });
           cells.push(
             h(
               'span',
@@ -2139,7 +2152,8 @@ window.__ModuleLoader__.load({
         return h('article', { className: 'dshpu-card' },
           h('div', { className: 'dshpu-cardHead' },
             h('h2', { className: 'dshpu-cardName' }, kimiPlanLabel),
-            h('a', { href: kimiConsole, target: '_blank', rel: 'noopener noreferrer' }, 'Kimi Code Console')),
+            h('a', { href: kimiConsole, target: '_blank', rel: 'noopener noreferrer' }, 'View quota ↗')),
+          h('div', { className: 'dshpu-sub' }, 'Usage on this host. Check shared quota in the Kimi Code Console.'),
           h('dl', { className: 'dshpu-rows' },
             h('dt', null, t('card.tokens')), h('dd', null, formatCount(tokens.total)),
             h('dt', null, t('card.sessions')), h('dd', null, String(tokens.sessions))));
@@ -2254,19 +2268,13 @@ window.__ModuleLoader__.load({
           );
         }
 
-        const cards = orderedAccounts(data)
-          .map((account) => account.id === 'chatgpt'
-            ? h(QuotaCard, { key: 'quota-chatgpt', provider: chatgptQuota(state.quota), t })
-            : h(AccountCard, {
-              key: account.id,
-              account,
-              tokenUsage: tokens !== null && tokens.accounts !== null ? tokens.accounts[account.id] ?? EMPTY_TOKEN_USAGE : EMPTY_TOKEN_USAGE,
-              t,
-            }),
-          );
-
-        const membership = tokens?.accounts?.['kimi-plan'];
-        if (membership) cards.push(h(KimiPlanCard, { key: 'kimi-plan', tokens: membership, t }));
+        const cards = orderedAccounts(data).map((account) => {
+          const key = account.id;
+          if (key === 'chatgpt') return h(QuotaCard, { key, provider: chatgptQuota(state.quota), t });
+          const tokenUsage = tokens?.accounts?.[key] ?? EMPTY_TOKEN_USAGE;
+          if (key === 'kimi-plan') return h(KimiPlanCard, { key, tokens: tokenUsage, t });
+          return h(AccountCard, { key, account, tokenUsage, t });
+        });
 
         const updatedAt =
           tokens === null
